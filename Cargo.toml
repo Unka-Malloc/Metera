@@ -14,7 +14,7 @@ repository = "https://github.com/Unka-Malloc/Agent-Statistics.git"
 
 [workspace.dependencies]
 token-usage-detector = { path = "crates/token-usage-detector", version = "0.1.1" }
-acativa = { path = "../Metera/Acativa/crates/acativa", version = "0.2.0" }
+acativa = "0.2.0"
 anyhow = "1"
 metera-client-state = "0.3.0"
 metera-extension-contracts = "0.3.0"
