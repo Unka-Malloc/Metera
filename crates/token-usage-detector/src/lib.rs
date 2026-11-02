@@ -87,11 +87,17 @@ mod tests {
     use crate::usage::UsageObservation;
     use serde_json::json;
 
-    /// Dependencies point toward the detector, not its consumers.
+    /// Dependencies point toward the detector, never back toward the workspace
+    /// crates listed here or any host adapter or gateway above them.
     #[test]
     fn the_manifest_names_no_consumer() {
         let manifest = include_str!("../Cargo.toml");
-        for consumer in ["agent-statistics", "balance-detector"] {
+        for consumer in [
+            "agent-statistics",
+            "balance-detector",
+            "acop-usage-source",
+            "metera-sdk",
+        ] {
             assert!(
                 !manifest.contains(consumer),
                 "{consumer} is above, not below"
