@@ -111,6 +111,26 @@ The host binds and maps the provider response, then hands the facts to its own
 account surface or downstream accounting; do not route them through
 `scan`/`report`.
 
+### Exhaustion signals
+
+`BoundBalance::depletions` returns the structured `ExhaustionSignal` for every
+fact whose remaining share or amount is zero. The shared vocabulary in
+`token_usage_detector::exhaustion` keeps the two shapes apart:
+
+- `ExhaustionSignal::RateLimited { retry_after_ms, resets_at }` is the
+  transient bucket A4AA/A4MP publish as `rate_limited`; a request may succeed
+  after the bucket resets.
+- `ExhaustionSignal::BalanceWindowDepleted(BalanceWindowDepleted { window, resets_at })`
+  is a spent budget or balance cycle. Its wire class is
+  `balance_window_depleted`; `a4_failure_class()` maps it to `quota_exhausted`
+  for consumers that only know the four shared refusal classes.
+
+`ExhaustionSignal::from_a4_failure_class` maps an incoming A4AA/A4MP
+`failureClass` and `retryAfterMs` into the same signal, so a gateway can route
+a provider refusal and a Metera balance read through one decision point.
+A spent cycle is never converted into a rate limit, and a transient bucket
+never claims a cycle window.
+
 ## Boundary rules the consumer relies on
 
 - A payload **never names its own account, source, epoch or scope** — the

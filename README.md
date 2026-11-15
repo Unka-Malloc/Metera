@@ -6,7 +6,7 @@ and the journal engine that measures and keeps them.
 | Crate | Question it answers |
 | --- | --- |
 | `token-usage-detector` | What did the work cost? Maps conversation, session and stream records into bound usage observations through the push, bounded-pull and cursor collection protocol, with the source identity, epoch, scope and measurement attached by the host — never by the payload. |
-| `balance-detector` | How much remains? Maps provider account responses into bound credit and subscription-quota facts (remaining amounts, weekly/monthly remaining percentages, reset times), with the account bound by the host and provider-specific fetching behind the `BalanceSource` port. |
+| `balance-detector` | How much remains? Maps provider account responses into bound credit and subscription-quota facts (remaining amounts, weekly/monthly remaining percentages, reset times) and the structured `balance_window_depleted` signal that separates a spent budget/balance cycle from a transient rate-limit bucket, with the account bound by the host and provider-specific fetching behind the `BalanceSource` port. |
 | `collection-store` | Where does local state live? Bounded, atomically written JSON collection documents under the portable client-state directory. |
 | `agent-statistics` | What does the history say? The usage journal, incremental projection, windowing, attribution, retained-report persistence, request counters and their Prometheus exposition; product knowledge arrives through the `StatisticsHost` port. |
 | `acop-usage-source` | What did an agent spend? Read-only agent-side token counters projected from ACOP transcripts and stores into usage payloads for a `SourceBinding`; the caller supplies epoch and scope. |
