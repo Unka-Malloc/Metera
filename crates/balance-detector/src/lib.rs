@@ -27,6 +27,14 @@
 //! - **A window the provider does not describe is not invented.** Weekly and
 //!   monthly quotas are reported only when the response carries them.
 //!
+//! A read that reports a zero remainder also reports the structured
+//! [`ExhaustionSignal`] for it through [`BoundBalance::depletions`]: a spent
+//! weekly, monthly or session quota keeps its window and reset instant, and a
+//! spent credit names the `Credit` window. The shared vocabulary distinguishes
+//! that budget/balance cycle from the transient `rate_limited` class a
+//! provider request bucket publishes; a balance read never converts one into
+//! the other.
+//!
 //! This crate never opens a network connection, never stores a ledger and
 //! never computes a charge; those belong to the fetcher above it and the
 //! statistics consumer below it.
@@ -40,6 +48,9 @@ pub use binding::{AccountBinding, BoundBalance, self_asserted_account_field};
 pub use fact::{BalanceFact, QuotaWindow};
 pub use mapping::{BalanceMapping, CreditMapping, QuotaMapping};
 pub use source::BalanceSource;
+pub use token_usage_detector::exhaustion::{
+    BalanceWindowDepleted, DepletionWindow, ExhaustionClass, ExhaustionSignal,
+};
 
 use token_usage_detector::{RecoveryAction, UsageFailure};
 

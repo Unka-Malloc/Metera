@@ -406,7 +406,7 @@ impl ProviderMapping {
     /// name denotes a token count: the record carried a number and a name,
     /// never a unit, so any other numeric leaf — a latency, a timestamp —
     /// projects the unitless `1` rather than a unit the provider did not
-    /// write (see [`extra_unit`]).
+    /// write (see the `extra_unit` helper).
     pub fn metrics(&self, usage: &ProviderUsage) -> BTreeMap<String, MetricValue> {
         let mut metrics = BTreeMap::new();
         let mut reading =

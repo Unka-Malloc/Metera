@@ -16,6 +16,7 @@
 
 use serde_json::Value;
 use token_usage_detector::UsageFailure;
+use token_usage_detector::exhaustion::ExhaustionSignal;
 use token_usage_detector::names::is_namespaced;
 
 use crate::fact::{BalanceFact, MAX_FACTS_PER_READ};
@@ -138,6 +139,25 @@ impl BoundBalance {
         }
         Ok(())
     }
+
+    /// The structured exhaustion signals this read reports, in fact order.
+    ///
+    /// A read that reports no zero-remaining fact returns an empty list. A
+    /// transient rate limit is never invented here: a balance read observes
+    /// budget and balance cycles, and the shared vocabulary keeps its
+    /// `rate_limited` class for the request bucket a host's provider refusal
+    /// names.
+    pub fn depletions(&self) -> Result<Vec<ExhaustionSignal>, UsageFailure> {
+        self.validate()?;
+        let mut signals = Vec::new();
+        for fact in &self.facts {
+            if let Some(signal) = fact.depletion() {
+                signal.validate()?;
+                signals.push(signal);
+            }
+        }
+        Ok(signals)
+    }
 }
 
 /// The dotted path of the first payload field that asserts a binding fact.
@@ -253,5 +273,65 @@ mod tests {
         }
         let clean = serde_json::json!({ "plan": "pro", "balance": { "remaining": "5" } });
         assert!(self_asserted_account_field(&clean).is_none());
+    }
+
+    #[test]
+    fn a_bound_read_reports_one_cycle_signal_per_spent_window() {
+        use token_usage_detector::exhaustion::{DepletionWindow, ExhaustionClass};
+
+        let read = binding()
+            .bind(
+                vec![
+                    BalanceFact::Quota {
+                        window: QuotaWindow::Weekly,
+                        remaining_percent: Some("0".to_owned()),
+                        remaining_amount: None,
+                        unit: None,
+                        resets_at: Some("2026-11-22T00:00:00Z".to_owned()),
+                    },
+                    BalanceFact::Quota {
+                        window: QuotaWindow::Monthly,
+                        remaining_percent: Some("40".to_owned()),
+                        remaining_amount: None,
+                        unit: None,
+                        resets_at: None,
+                    },
+                    BalanceFact::Credit {
+                        remaining: "0.00".to_owned(),
+                        currency: "USD".to_owned(),
+                    },
+                ],
+                "2026-11-21T00:00:00Z",
+            )
+            .expect("read");
+        let signals = read.depletions().expect("signals");
+        assert_eq!(signals.len(), 2, "only the spent weekly window and credit");
+        assert_eq!(signals[0].window(), Some(&DepletionWindow::Weekly));
+        assert_eq!(signals[0].class(), ExhaustionClass::BalanceWindowDepleted);
+        assert_eq!(signals[0].refusal_failure_class(), "quota_exhausted");
+        assert_eq!(signals[0].resets_at(), Some("2026-11-22T00:00:00Z"));
+        assert_eq!(signals[1].window(), Some(&DepletionWindow::Credit));
+        for signal in &signals {
+            assert!(signal.is_cycle_depleted());
+            assert!(
+                !signal.is_transient(),
+                "a balance read must not report a transient bucket"
+            );
+            assert!(signal.validate().is_ok());
+        }
+
+        let healthy = binding()
+            .bind(
+                vec![BalanceFact::Quota {
+                    window: QuotaWindow::Monthly,
+                    remaining_percent: Some("40".to_owned()),
+                    remaining_amount: None,
+                    unit: None,
+                    resets_at: None,
+                }],
+                "t",
+            )
+            .expect("read");
+        assert!(healthy.depletions().expect("signals").is_empty());
     }
 }

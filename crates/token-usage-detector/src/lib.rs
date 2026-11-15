@@ -37,6 +37,12 @@
 //!   both have limits, so a chatty source cannot turn into a client that stops
 //!   responding.
 //!
+//! [`exhaustion`] owns the shared exhaustion vocabulary: the transient
+//! `rate_limited` class, the generic `quota_exhausted` class shared with
+//! host adapters and gateways, and Metera's window-aware `balance_window_depleted` class. The
+//! two exhaustion shapes stay distinct — a transient bucket carries a retry
+//! delay, a spent cycle carries the window and its reset instant.
+//!
 //! The deduplication, correction, cumulative-reset and multi-source
 //! single-settlement semantics are the *consumer's* side of this contract; they
 //! live with the optional analytics package that reads these values, not in the
@@ -47,6 +53,7 @@ pub mod agent;
 pub mod binding;
 pub mod collection;
 pub mod describe;
+pub mod exhaustion;
 pub mod failure;
 pub mod framing;
 pub mod metrics;
@@ -59,6 +66,7 @@ pub use agent::TokenUsage;
 pub use binding::{BatchAdmission, BoundObservation, BoundObservationKey, SourceBinding};
 pub use collection::{CollectionMode, Cursor, PublishBatch, QueryPage, QueryRequest};
 pub use describe::{Aggregation, MetricField, SeriesDeclaration, SourceDescription};
+pub use exhaustion::{BalanceWindowDepleted, DepletionWindow, ExhaustionClass, ExhaustionSignal};
 pub use failure::{RecoveryAction, UsageFailure};
 pub use metrics::standard;
 pub use provider::{ProviderMapping, ProviderUsage};

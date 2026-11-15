@@ -7,7 +7,9 @@
 //! publish a monthly quota has no monthly quota fact, not a quota of zero.
 
 use token_usage_detector::UsageFailure;
+use token_usage_detector::exhaustion::{DepletionWindow, ExhaustionSignal};
 use token_usage_detector::names::is_namespaced;
+use token_usage_detector::usage::ExactNumber;
 
 use crate::refusal;
 
@@ -39,6 +41,20 @@ impl QuotaWindow {
             Self::Monthly => "monthly",
             Self::Session => "session",
             Self::Custom(label) => label.as_str(),
+        }
+    }
+
+    /// The shared depletion vocabulary this subscription period maps to.
+    ///
+    /// The mapping is total and one-way: the balance side owns the fact's
+    /// subscription period, while the shared vocabulary also has a `Credit`
+    /// window for a pay-as-you-go remainder that no quota window describes.
+    pub fn depletion_window(&self) -> DepletionWindow {
+        match self {
+            Self::Weekly => DepletionWindow::Weekly,
+            Self::Monthly => DepletionWindow::Monthly,
+            Self::Session => DepletionWindow::Session,
+            Self::Custom(label) => DepletionWindow::Custom(label.clone()),
         }
     }
 }
@@ -156,11 +172,83 @@ impl BalanceFact {
         }
         Ok(())
     }
+
+    /// Whether the fact reports no remaining capacity.
+    ///
+    /// A credit is depleted when its exact remainder is zero or negative (an
+    /// overdraw has no capacity either). A quota window is depleted when every
+    /// remaining figure the provider reported is zero: a response saying `0%`
+    /// but `900 tokens` at once has not claimed a spent window, so it produces
+    /// no depletion signal rather than picking one figure to believe.
+    pub fn is_depleted(&self) -> bool {
+        match self {
+            Self::Credit { remaining, .. } => {
+                exact_amount(remaining).is_some_and(|value| value.mantissa() <= 0)
+            }
+            Self::Quota {
+                remaining_percent,
+                remaining_amount,
+                ..
+            } => quota_depleted(remaining_percent.as_deref(), remaining_amount.as_deref()),
+            Self::Unlimited => false,
+        }
+    }
+
+    /// The structured exhaustion signal this fact reports, when it reports one.
+    ///
+    /// A spent quota window keeps its period and reset instant; a spent credit
+    /// names the `Credit` window and has no reset time. This is a cycle
+    /// depletion signal, never a transient rate limit: a balance read observes
+    /// a budget or balance cycle, not a request bucket.
+    pub fn depletion(&self) -> Option<ExhaustionSignal> {
+        if !self.is_depleted() {
+            return None;
+        }
+        match self {
+            Self::Credit { .. } => Some(ExhaustionSignal::balance_window_depleted(
+                DepletionWindow::Credit,
+                None,
+            )),
+            Self::Quota {
+                window, resets_at, ..
+            } => Some(ExhaustionSignal::balance_window_depleted(
+                window.depletion_window(),
+                resets_at.clone(),
+            )),
+            Self::Unlimited => None,
+        }
+    }
+}
+
+/// Parse an exact amount, accepting the leading `+` the balance fact grammar
+/// admits but the shared exact-number parser does not publish.
+fn exact_amount(text: &str) -> Option<ExactNumber> {
+    ExactNumber::parse(text.strip_prefix('+').unwrap_or(text))
+}
+
+/// Whether every remaining figure a quota reported is zero. A figure that is
+/// absent is not a zero, and a contradictory report is not a depletion.
+fn quota_depleted(remaining_percent: Option<&str>, remaining_amount: Option<&str>) -> bool {
+    let mut reported = false;
+    if let Some(percent) = remaining_percent {
+        reported = true;
+        if !percent.parse::<f64>().is_ok_and(|value| value == 0.0) {
+            return false;
+        }
+    }
+    if let Some(amount) = remaining_amount {
+        reported = true;
+        if exact_amount(amount).is_none_or(|value| value.mantissa() != 0) {
+            return false;
+        }
+    }
+    reported
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use token_usage_detector::exhaustion::ExhaustionClass;
 
     #[test]
     fn a_credit_fact_requires_an_exact_amount_and_a_currency() {
@@ -300,5 +388,146 @@ mod tests {
             bad.validate().expect_err("bare window").field.as_deref(),
             Some("quota.window")
         );
+    }
+
+    #[test]
+    fn a_spent_quota_reports_the_window_aware_cycle_signal() {
+        let weekly = BalanceFact::Quota {
+            window: QuotaWindow::Weekly,
+            remaining_percent: Some("0".to_owned()),
+            remaining_amount: None,
+            unit: None,
+            resets_at: Some("2026-11-22T00:00:00Z".to_owned()),
+        };
+        let signal = weekly.depletion().expect("a zero remainder is a signal");
+        assert!(signal.is_cycle_depleted());
+        assert!(!signal.is_transient());
+        assert_eq!(signal.class(), ExhaustionClass::BalanceWindowDepleted);
+        assert_eq!(signal.window(), Some(&DepletionWindow::Weekly));
+        assert_eq!(signal.resets_at(), Some("2026-11-22T00:00:00Z"));
+        assert_eq!(signal.retry_after_ms(), None);
+        assert_eq!(signal.refusal_failure_class(), "quota_exhausted");
+        assert!(signal.validate().is_ok());
+
+        let monthly = BalanceFact::Quota {
+            window: QuotaWindow::Monthly,
+            remaining_percent: None,
+            remaining_amount: Some("0".to_owned()),
+            unit: Some("tokens".to_owned()),
+            resets_at: None,
+        };
+        assert_eq!(
+            monthly
+                .depletion()
+                .expect("zero amount")
+                .window()
+                .map(DepletionWindow::id),
+            Some("monthly")
+        );
+
+        let session = BalanceFact::Quota {
+            window: QuotaWindow::Session,
+            remaining_percent: Some("0.0".to_owned()),
+            remaining_amount: None,
+            unit: None,
+            resets_at: None,
+        };
+        assert_eq!(
+            session
+                .depletion()
+                .expect("zero percent")
+                .window()
+                .map(DepletionWindow::id),
+            Some("session")
+        );
+
+        let custom = BalanceFact::Quota {
+            window: QuotaWindow::Custom("example.provider/promo".to_owned()),
+            remaining_percent: Some("0".to_owned()),
+            remaining_amount: None,
+            unit: None,
+            resets_at: None,
+        };
+        assert_eq!(
+            custom
+                .depletion()
+                .expect("zero custom window")
+                .window()
+                .map(DepletionWindow::id),
+            Some("example.provider/promo")
+        );
+    }
+
+    #[test]
+    fn a_spent_credit_is_a_balance_cycle_not_a_rate_limit() {
+        for remaining in ["0", "0.00", "-0.01", "+0"] {
+            let credit = BalanceFact::Credit {
+                remaining: remaining.to_owned(),
+                currency: "USD".to_owned(),
+            };
+            let signal = credit
+                .depletion()
+                .unwrap_or_else(|| panic!("{remaining} is spent"));
+            assert_eq!(signal.window(), Some(&DepletionWindow::Credit));
+            assert!(signal.is_cycle_depleted());
+            assert!(
+                !signal.is_transient(),
+                "a credit balance is not a request bucket"
+            );
+            assert_eq!(signal.refusal_failure_class(), "quota_exhausted");
+            assert_eq!(signal.resets_at(), None);
+            assert_eq!(signal.retry_after_ms(), None);
+        }
+    }
+
+    #[test]
+    fn a_remainder_that_is_not_spent_reports_no_signal() {
+        for fact in [
+            BalanceFact::Credit {
+                remaining: "0.01".to_owned(),
+                currency: "USD".to_owned(),
+            },
+            BalanceFact::Quota {
+                window: QuotaWindow::Weekly,
+                remaining_percent: Some("0.5".to_owned()),
+                remaining_amount: None,
+                unit: None,
+                resets_at: None,
+            },
+            BalanceFact::Quota {
+                window: QuotaWindow::Monthly,
+                remaining_percent: None,
+                remaining_amount: Some("900".to_owned()),
+                unit: Some("tokens".to_owned()),
+                resets_at: None,
+            },
+            BalanceFact::Unlimited,
+        ] {
+            assert!(!fact.is_depleted(), "{fact:?}");
+            assert_eq!(fact.depletion(), None);
+        }
+
+        // A contradictory report — no share left but a positive amount — is
+        // not one provider claim of depletion, so neither figure is believed.
+        let contradictory = BalanceFact::Quota {
+            window: QuotaWindow::Weekly,
+            remaining_percent: Some("0".to_owned()),
+            remaining_amount: Some("900".to_owned()),
+            unit: Some("tokens".to_owned()),
+            resets_at: None,
+        };
+        assert!(!contradictory.is_depleted());
+        assert_eq!(contradictory.depletion(), None);
+
+        // A quota window saying nothing is not a zero either.
+        let silent = BalanceFact::Quota {
+            window: QuotaWindow::Weekly,
+            remaining_percent: None,
+            remaining_amount: None,
+            unit: None,
+            resets_at: Some("2026-11-22T00:00:00Z".to_owned()),
+        };
+        assert!(!silent.is_depleted());
+        assert_eq!(silent.depletion(), None);
     }
 }

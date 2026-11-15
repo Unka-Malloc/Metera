@@ -43,6 +43,16 @@ match mapping.normalize(&payload, &binding, observed_at)? {
     Some(bound) => {
         // `bound.facts` is the non-empty, ≤32-fact list; `bound.observed_at`
         // is the host clock, not a timestamp from the payload.
+        //
+        // A zero remainder becomes a structured cycle signal. A balance read
+        // never emits the transient `RateLimited` variant; that variant is for
+        // a transport refusal forwarded by the host (`from_refusal_failure_class`).
+        for signal in bound.depletions()? {
+            if let balance_detector::ExhaustionSignal::BalanceWindowDepleted(cycle) = signal {
+                let _window = cycle.window; // Session / Weekly / Monthly / Credit / Custom
+                let _resets_at = cycle.resets_at; // provider text, when reported
+            }
+        }
     }
     None => {
         // The response carried none of the mapped fields. That is no claim,
@@ -62,5 +72,9 @@ match mapping.normalize(&payload, &binding, observed_at)? {
 - A payload carrying none of the mapped fields produces no facts
   (`normalize` returns `Ok(None)`); an empty fact list refuses to bind
   (`bind` returns an error).
+- A zero remainder is a `BalanceWindowDepleted` cycle signal, not a transient
+  rate limit. `refusal_failure_class()` maps it to `quota_exhausted` for consumers of the
+  four-class refusal vocabulary; `from_refusal_failure_class()` maps a refusal back into the same
+  vocabulary.
 - `agent-statistics` owns accounting below the boundary; the detectors
   own validation above it — don't let either grow the other's job.
