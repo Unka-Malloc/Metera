@@ -1,6 +1,10 @@
 pub const PROTOCOL: &str = "metera.kernel.v1";
+pub mod attribution;
+pub mod dimensions;
 pub mod store;
+pub mod window;
 pub use acop_usage_core::{ReadPlan, SchemaCapture, SqliteUsageSpec, UsageSession};
+pub use window::{WindowDate, WindowProjection};
 #[cfg(feature = "host")]
 mod host;
 #[cfg(feature = "host")]

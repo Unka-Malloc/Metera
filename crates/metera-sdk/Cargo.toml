@@ -1,6 +1,6 @@
 [package]
 name = "metera-sdk"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -15,7 +15,9 @@ host = ["dep:thiserror", "dep:wasmi"]
 
 [dependencies]
 acop-usage-core.workspace = true
+token-usage-detector.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+time.workspace = true
 thiserror = { version = "2", optional = true }
 wasmi = { version = "=2.0.0", default-features = false, features = ["stable", "std", "validate", "memory64", "auto-dispatch"], optional = true }

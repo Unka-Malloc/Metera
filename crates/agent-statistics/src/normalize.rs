@@ -1,9 +1,7 @@
 //! Bounded normalization of explicit token-usage records from local agent history.
 
-use crate::contract::{
-    ADDITIVE_CACHE_READ_FIELDS, ADDITIVE_CACHE_WRITE_FIELDS, CounterReading, counter_reading,
-};
 use serde_json::{Map, Value, json};
+use token_usage_detector::counters::fold_usage_counters;
 
 const MAX_USAGE_NESTING_DEPTH: usize = 4;
 
@@ -164,6 +162,12 @@ impl UsageFields {
                 prompt_tokens = total_tokens.saturating_sub(completion_tokens);
             }
         }
+        // A record whose folded total is zero claims no usage at all; the
+        // attribution mapper answers the same question with `None`, and two
+        // exported readers must not disagree on the empty case.
+        if total_tokens == 0 {
+            return None;
+        }
         Some(json!({
             "promptTokens": prompt_tokens,
             "cachedInputTokens": self.cached_input_tokens.min(prompt_tokens),
@@ -208,169 +212,17 @@ pub fn collect_token_usage(value: &Value, depth: usize, usage: &mut UsageFields)
             return;
         }
     }
-    let normalized_input_output = object.contains_key("input") && object.contains_key("output");
-    // Additive semantics are detected over the same alias inventory the
-    // counters fold from: every recognized additive spelling marks the
-    // record additive — a spelling one side counted and the other did not
-    // would let a pre-cache total reconcile the folded count back down.
-    let additive_shape = object.contains_key("inputOther")
-        || object.contains_key("input_other")
-        || ADDITIVE_CACHE_READ_FIELDS
-            .iter()
-            .chain(ADDITIVE_CACHE_WRITE_FIELDS)
-            .any(|key| object.contains_key(*key));
-    usage.normalized_additive_semantics |= (normalized_input_output
-        && object.get("cache").and_then(Value::as_object).is_some())
-        || additive_shape;
-    let base_prompt = token_count_field(
-        object,
-        &[
-            "promptTokens",
-            "prompt_tokens",
-            "inputTokens",
-            "input_tokens",
-            "totalInputTokens",
-            "total_input_tokens",
-            "promptTokenCount",
-            "prompt_token_count",
-            "inputOther",
-            "input_other",
-            "input",
-        ],
-        usage,
-    );
-    let fields_before_cached = usage.explicit_fields;
-    // Only spellings reported *inside* the base count belong here: Anthropic's
-    // `cache_read_input_tokens` is not one — Anthropic reports it beside
-    // `cache_creation_input_tokens`, outside `input_tokens`, so it folds in
-    // the additive read below rather than being capped by the base.
-    let mut cached_subset = token_count_field(
-        object,
-        &[
-            "cachedInputTokens",
-            "cached_input_tokens",
-            "inputCachedTokens",
-            "input_cached_tokens",
-            "totalCachedTokens",
-            "total_cached_tokens",
-            "cachedContentTokenCount",
-            "cached_content_token_count",
-        ],
-        usage,
-    );
-    if usage.explicit_fields == fields_before_cached {
-        for key in ["prompt_tokens_details", "input_tokens_details"] {
-            let Some(details) = object.get(key).and_then(Value::as_object) else {
-                continue;
-            };
-            match counter_reading(details, &["cached_tokens"]) {
-                CounterReading::Counted(cached) => {
-                    cached_subset = cached;
-                    usage.explicit_fields += 1;
-                    break;
-                }
-                CounterReading::Uncounted => usage.tainted = true,
-                CounterReading::Absent => {}
-            }
-        }
-    }
-    let cache_read = token_count_field(object, ADDITIVE_CACHE_READ_FIELDS, usage);
-    let cache_write = token_count_field(object, ADDITIVE_CACHE_WRITE_FIELDS, usage);
-    usage.add_prompt(base_prompt);
-    usage.add_prompt(cache_read);
-    usage.add_prompt(cache_write);
-    usage.add_cached_input(cached_subset.min(base_prompt));
-    usage.add_cached_input(cache_read);
-    if let Some(cache) = object.get("cache").and_then(Value::as_object) {
-        let normalized_cache_read = token_count_field(cache, &["read"], usage);
-        let normalized_cache_write = token_count_field(cache, &["write"], usage);
-        usage.add_prompt(normalized_cache_read);
-        usage.add_prompt(normalized_cache_write);
-        usage.add_cached_input(normalized_cache_read);
-    }
-    if normalized_input_output {
-        let count = token_count_field(object, &["reasoning"], usage);
-        usage.add_completion(count);
-    }
-    let count = token_count_field(
-        object,
-        &[
-            "completionTokens",
-            "completion_tokens",
-            "outputTokens",
-            "output_tokens",
-            "responseTokens",
-            "response_tokens",
-            "totalOutputTokens",
-            "total_output_tokens",
-            "candidatesTokenCount",
-            "candidates_token_count",
-            "output",
-        ],
-        usage,
-    );
-    usage.add_completion(count);
-    let count = token_count_field(
-        object,
-        &[
-            "reasoningTokens",
-            "reasoning_tokens",
-            "thoughtsTokenCount",
-            "thoughts_token_count",
-            "totalThoughtTokens",
-            "total_thought_tokens",
-        ],
-        usage,
-    );
-    usage.add_completion(count);
-    let count = token_count_field(
-        object,
-        &["totalToolUseTokens", "total_tool_use_tokens"],
-        usage,
-    );
-    usage.add_completion(count);
-    let count = token_total_field(
-        object,
-        &[
-            "totalTokens",
-            "total_tokens",
-            "totalTokenCount",
-            "total_token_count",
-            "total",
-        ],
-        usage,
-    );
-    usage.add_total(count);
-}
-
-fn token_count_field(object: &Map<String, Value>, keys: &[&str], usage: &mut UsageFields) -> u64 {
-    match counter_reading(object, keys) {
-        CounterReading::Counted(count) => {
-            usage.explicit_fields += 1;
-            count
-        }
-        // A counter the record named but never counted is unknown, not
-        // zero: folding it as absent would emit a precise partial total,
-        // so the record is refused downstream.
-        CounterReading::Uncounted => {
-            usage.tainted = true;
-            0
-        }
-        CounterReading::Absent => 0,
-    }
-}
-
-/// The authoritative total reconciles the folded counts but is not one of
-/// them: a named-but-uncounted total leaves the fold honest, so it never
-/// taints the record.
-fn token_total_field(object: &Map<String, Value>, keys: &[&str], usage: &mut UsageFields) -> u64 {
-    match counter_reading(object, keys) {
-        CounterReading::Counted(count) => {
-            usage.explicit_fields += 1;
-            count
-        }
-        _ => 0,
-    }
+    // One alias inventory and one checked fold serve this reader and
+    // `attribution::message_usage`: a spelling cannot be counted by one path
+    // and silently dropped by the other.
+    let fold = fold_usage_counters(object);
+    usage.normalized_additive_semantics |= fold.additive;
+    usage.tainted |= fold.tainted;
+    usage.explicit_fields += fold.explicit_fields;
+    usage.add_prompt(fold.prompt_tokens);
+    usage.add_cached_input(fold.cached_input_tokens);
+    usage.add_completion(fold.completion_tokens);
+    usage.add_total(fold.reported_total.unwrap_or(0));
 }
 
 #[cfg(test)]

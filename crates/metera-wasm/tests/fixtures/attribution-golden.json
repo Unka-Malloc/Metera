@@ -1,0 +1,486 @@
+{
+  "expected": {
+    "conflicts": [
+      {
+        "field": "metera.tokens.input",
+        "kept": "7",
+        "keptHop": "provider.example",
+        "measurementRef": "measurement-4",
+        "rejected": "8",
+        "rejectedHop": "metera.client",
+        "traceId": "trace-2",
+        "turnId": "turn-1"
+      }
+    ],
+    "hops": [
+      "gateway.a4mp",
+      "metera.client",
+      "provider.example"
+    ],
+    "schema": "metera.trace-attribution.v1",
+    "totals": {
+      "conflictCount": 1,
+      "cost": [
+        {
+          "amount": "0.16",
+          "currency": "USD",
+          "quality": "estimated"
+        }
+      ],
+      "costedMeasurementCount": 4,
+      "duplicateReports": 4,
+      "measurementCount": 5,
+      "reportCount": 9,
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "187"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "32"
+        }
+      ],
+      "unknownReadings": 2,
+      "unpricedMeasurementCount": 1
+    },
+    "traces": [
+      {
+        "hops": [
+          "gateway.a4mp",
+          "metera.client",
+          "provider.example"
+        ],
+        "totals": {
+          "conflictCount": 0,
+          "cost": [
+            {
+              "amount": "0.15",
+              "currency": "USD",
+              "quality": "estimated"
+            }
+          ],
+          "costedMeasurementCount": 3,
+          "duplicateReports": 2,
+          "measurementCount": 3,
+          "reportCount": 5,
+          "tokens": [
+            {
+              "metric": "metera.tokens.input",
+              "quality": "reported",
+              "unit": "tokens",
+              "value": "180"
+            },
+            {
+              "metric": "metera.tokens.output",
+              "quality": "reported",
+              "unit": "tokens",
+              "value": "31"
+            }
+          ],
+          "unknownReadings": 0,
+          "unpricedMeasurementCount": 0
+        },
+        "traceId": "trace-1",
+        "turns": [
+          {
+            "hops": [
+              "gateway.a4mp",
+              "metera.client",
+              "provider.example"
+            ],
+            "totals": {
+              "conflictCount": 0,
+              "cost": [
+                {
+                  "amount": "0.12",
+                  "currency": "USD",
+                  "quality": "estimated"
+                }
+              ],
+              "costedMeasurementCount": 2,
+              "duplicateReports": 2,
+              "measurementCount": 2,
+              "reportCount": 4,
+              "tokens": [
+                {
+                  "metric": "metera.tokens.input",
+                  "quality": "reported",
+                  "unit": "tokens",
+                  "value": "150"
+                },
+                {
+                  "metric": "metera.tokens.output",
+                  "quality": "reported",
+                  "unit": "tokens",
+                  "value": "25"
+                }
+              ],
+              "unknownReadings": 0,
+              "unpricedMeasurementCount": 0
+            },
+            "turnId": "turn-1"
+          },
+          {
+            "hops": [
+              "gateway.a4mp"
+            ],
+            "totals": {
+              "conflictCount": 0,
+              "cost": [
+                {
+                  "amount": "0.03",
+                  "currency": "USD",
+                  "quality": "reported"
+                }
+              ],
+              "costedMeasurementCount": 1,
+              "duplicateReports": 0,
+              "measurementCount": 1,
+              "reportCount": 1,
+              "tokens": [
+                {
+                  "metric": "metera.tokens.input",
+                  "quality": "reported",
+                  "unit": "tokens",
+                  "value": "30"
+                },
+                {
+                  "metric": "metera.tokens.output",
+                  "quality": "reported",
+                  "unit": "tokens",
+                  "value": "6"
+                }
+              ],
+              "unknownReadings": 0,
+              "unpricedMeasurementCount": 0
+            },
+            "turnId": "turn-2"
+          }
+        ]
+      },
+      {
+        "hops": [
+          "gateway.a4mp",
+          "metera.client",
+          "provider.example"
+        ],
+        "totals": {
+          "conflictCount": 1,
+          "cost": [
+            {
+              "amount": "0.01",
+              "currency": "USD",
+              "quality": "reported"
+            }
+          ],
+          "costedMeasurementCount": 1,
+          "duplicateReports": 2,
+          "measurementCount": 2,
+          "reportCount": 4,
+          "tokens": [
+            {
+              "metric": "metera.tokens.input",
+              "quality": "reported",
+              "unit": "tokens",
+              "value": "7"
+            },
+            {
+              "metric": "metera.tokens.output",
+              "quality": "reported",
+              "unit": "tokens",
+              "value": "1"
+            }
+          ],
+          "unknownReadings": 2,
+          "unpricedMeasurementCount": 1
+        },
+        "traceId": "trace-2",
+        "turns": [
+          {
+            "hops": [
+              "metera.client",
+              "provider.example"
+            ],
+            "totals": {
+              "conflictCount": 1,
+              "cost": [
+                {
+                  "amount": "0.01",
+                  "currency": "USD",
+                  "quality": "reported"
+                }
+              ],
+              "costedMeasurementCount": 1,
+              "duplicateReports": 1,
+              "measurementCount": 1,
+              "reportCount": 2,
+              "tokens": [
+                {
+                  "metric": "metera.tokens.input",
+                  "quality": "reported",
+                  "unit": "tokens",
+                  "value": "7"
+                },
+                {
+                  "metric": "metera.tokens.output",
+                  "quality": "reported",
+                  "unit": "tokens",
+                  "value": "1"
+                }
+              ],
+              "unknownReadings": 0,
+              "unpricedMeasurementCount": 0
+            },
+            "turnId": "turn-1"
+          },
+          {
+            "hops": [
+              "gateway.a4mp",
+              "provider.example"
+            ],
+            "totals": {
+              "conflictCount": 0,
+              "cost": [],
+              "costedMeasurementCount": 0,
+              "duplicateReports": 1,
+              "measurementCount": 1,
+              "reportCount": 2,
+              "tokens": [],
+              "unknownReadings": 2,
+              "unpricedMeasurementCount": 1
+            },
+            "turnId": "turn-2"
+          }
+        ]
+      }
+    ]
+  },
+  "records": [
+    {
+      "cost": {
+        "amount": "0.10",
+        "currency": "USD",
+        "quality": "reported"
+      },
+      "hop": "metera.client",
+      "measurementRef": "measurement-1",
+      "observedAt": "2026-07-15T12:00:00Z",
+      "sourceRef": "client:metera",
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "100"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "20"
+        }
+      ],
+      "traceId": "trace-1",
+      "turnId": "turn-1"
+    },
+    {
+      "cost": {
+        "amount": "0.10",
+        "currency": "USD",
+        "quality": "reported"
+      },
+      "hop": "gateway.a4mp",
+      "measurementRef": "measurement-1",
+      "observedAt": "2026-07-15T12:00:01Z",
+      "sourceRef": "gateway:a4mp",
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "100"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "20"
+        }
+      ],
+      "traceId": "trace-1",
+      "turnId": "turn-1"
+    },
+    {
+      "cost": {
+        "amount": "0.10",
+        "currency": "USD",
+        "quality": "reported"
+      },
+      "hop": "provider.example",
+      "measurementRef": "measurement-1",
+      "observedAt": "2026-07-15T12:00:02Z",
+      "sourceRef": "provider:example",
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "100"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "20"
+        }
+      ],
+      "traceId": "trace-1",
+      "turnId": "turn-1"
+    },
+    {
+      "cost": {
+        "amount": "0.02",
+        "currency": "USD",
+        "quality": "estimated"
+      },
+      "hop": "metera.client",
+      "measurementRef": "measurement-2",
+      "observedAt": "2026-07-15T12:01:00Z",
+      "sourceRef": "client:metera",
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "50"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "5"
+        }
+      ],
+      "traceId": "trace-1",
+      "turnId": "turn-1"
+    },
+    {
+      "cost": {
+        "amount": "0.03",
+        "currency": "USD",
+        "quality": "reported"
+      },
+      "hop": "gateway.a4mp",
+      "measurementRef": "measurement-3",
+      "observedAt": "2026-07-15T12:02:00Z",
+      "sourceRef": "gateway:a4mp",
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "30"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "6"
+        }
+      ],
+      "traceId": "trace-1",
+      "turnId": "turn-2"
+    },
+    {
+      "cost": {
+        "amount": "0.01",
+        "currency": "USD",
+        "quality": "estimated"
+      },
+      "hop": "metera.client",
+      "measurementRef": "measurement-4",
+      "observedAt": "2026-07-15T12:03:00Z",
+      "sourceRef": "client:metera",
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "estimated",
+          "unit": "tokens",
+          "value": "8"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "1"
+        }
+      ],
+      "traceId": "trace-2",
+      "turnId": "turn-1"
+    },
+    {
+      "cost": {
+        "amount": "0.01",
+        "currency": "USD",
+        "quality": "reported"
+      },
+      "hop": "provider.example",
+      "measurementRef": "measurement-4",
+      "observedAt": "2026-07-15T12:03:01Z",
+      "sourceRef": "provider:example",
+      "tokens": [
+        {
+          "metric": "metera.tokens.input",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "7"
+        },
+        {
+          "metric": "metera.tokens.output",
+          "quality": "reported",
+          "unit": "tokens",
+          "value": "1"
+        }
+      ],
+      "traceId": "trace-2",
+      "turnId": "turn-1"
+    },
+    {
+      "hop": "gateway.a4mp",
+      "measurementRef": "measurement-5",
+      "observedAt": "2026-07-15T12:04:00Z",
+      "sourceRef": "gateway:a4mp",
+      "tokens": [
+        {
+          "metric": "metera.tokens.total",
+          "quality": "unknown",
+          "unit": "tokens",
+          "value": null
+        }
+      ],
+      "traceId": "trace-2",
+      "turnId": "turn-2"
+    },
+    {
+      "hop": "provider.example",
+      "measurementRef": "measurement-5",
+      "observedAt": "2026-07-15T12:04:01Z",
+      "sourceRef": "provider:example",
+      "tokens": [
+        {
+          "metric": "metera.tokens.total",
+          "quality": "unknown",
+          "unit": "tokens",
+          "value": null
+        }
+      ],
+      "traceId": "trace-2",
+      "turnId": "turn-2"
+    }
+  ]
+}

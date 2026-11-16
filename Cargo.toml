@@ -20,10 +20,10 @@ readme = "README.md"
 [workspace.dependencies]
 acop = "0.2.0"
 acop-usage-core = "0.1.0"
-metera-sdk = { path = "crates/metera-sdk", version = "0.1.0" }
-acop-usage-source = { path = "crates/acop-usage-source", version = "0.1.0" }
-token-usage-detector = { path = "crates/token-usage-detector", version = "0.2.2" }
-collection-store = { path = "crates/collection-store", version = "0.1.1" }
+metera-sdk = { path = "crates/metera-sdk", version = "0.2.0" }
+acop-usage-source = { path = "crates/acop-usage-source", version = "0.2.0" }
+token-usage-detector = { path = "crates/token-usage-detector", version = "0.3.0" }
+collection-store = { path = "crates/collection-store", version = "0.2.0" }
 # The flywheel owns the graph-run usage store this crate's journal shares.
 acativa = "0.2.0"
 anyhow = "1"

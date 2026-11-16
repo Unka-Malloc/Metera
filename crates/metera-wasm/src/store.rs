@@ -139,7 +139,7 @@ fn has_usage(value: Counts) -> bool {
     value.total != Some(0) || value.requests.is_some_and(|requests| requests > 0)
 }
 
-pub(crate) fn normalize(
+pub fn normalize(
     session: &UsageSession,
     accounting: InputAccounting,
     requests_supported: bool,
@@ -356,7 +356,7 @@ fn subtract(current: Counts, previous: Counts) -> Result<Option<Counts>> {
     .map(Some)
 }
 
-pub(crate) fn advance(
+pub fn advance(
     previous: Option<&UsageCursor>,
     current: &UsageCursor,
     count_initial: bool,

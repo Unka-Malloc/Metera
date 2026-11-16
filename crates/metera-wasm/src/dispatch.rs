@@ -1,5 +1,8 @@
 use acop_usage_core::{SchemaCapture, SqliteUsageSpec};
+use metera_sdk::attribution::{TraceAttributionRecord, aggregate};
+use metera_sdk::dimensions::{DimensionAggregationRequest, aggregate as aggregate_dimensions};
 use metera_sdk::store::AdvanceInput;
+use metera_sdk::window::{MAX_WINDOW_DATES, UsageWindow};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -42,6 +45,19 @@ struct Records {
 #[serde(deny_unknown_fields)]
 struct Advance {
     series: Vec<AdvanceInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    params: Value,
+    dates: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Attribute {
+    records: Vec<TraceAttributionRecord>,
 }
 
 fn payload<T: DeserializeOwned>(value: Value) -> Result<T, String> {
@@ -89,7 +105,8 @@ impl Kernel {
                     "abi": 1,
                     "operations": [
                         "describe", "store.schema", "store.plan", "store.decode",
-                        "store.normalize", "store.advance"
+                        "store.normalize", "store.advance", "window.project",
+                        "attribution.aggregate", "dimensions.aggregate"
                     ]
                 }))
             }
@@ -147,6 +164,26 @@ impl Kernel {
                     );
                 }
                 Ok(json!({"advances": output}))
+            }
+            "window.project" => {
+                let req: Project = payload(request.payload)?;
+                // The kernel has no wall clock on every host: the projection is
+                // deterministic and the caller supplies the observation instant.
+                if !req.params.is_object()
+                    || req.params.get("now").and_then(Value::as_str).is_none()
+                    || req.dates.len() > MAX_WINDOW_DATES
+                {
+                    return Err("invalid_payload".to_owned());
+                }
+                encoded(UsageWindow::from_params(&req.params).project(&req.dates))
+            }
+            "attribution.aggregate" => {
+                let req: Attribute = payload(request.payload)?;
+                encoded(aggregate(&req.records).map_err(|error| error.code().to_owned())?)
+            }
+            "dimensions.aggregate" => {
+                let req: DimensionAggregationRequest = payload(request.payload)?;
+                encoded(aggregate_dimensions(&req).map_err(|error| error.code().to_owned())?)
             }
             _ => Err("unsupported_operation".to_owned()),
         }

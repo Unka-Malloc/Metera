@@ -1,0 +1,3268 @@
+{
+  "advance": [
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 160,
+              "requests": null,
+              "total": 160
+            },
+            "id": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 160,
+                  "requests": null,
+                  "total": 160
+                },
+                "model": "aux-model"
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 160,
+              "output": 0
+            }
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 50,
+              "requests": null,
+              "total": 50
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 50,
+                  "requests": null,
+                  "total": 50
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 50,
+              "output": 0
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 0,
+          "prompt": 210,
+          "requests": null,
+          "total": 210
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 50,
+              "requests": null,
+              "total": 50
+            },
+            "model": null
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 160,
+              "requests": null,
+              "total": 160
+            },
+            "model": "aux-model"
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": true,
+          "counters": [],
+          "delta": null,
+          "kind": "reset",
+          "models": []
+        }
+      },
+      "name": "additional-reset",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "id": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 100
+                },
+                "model": "aux-model"
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 0
+            }
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 100
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 0
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 0,
+          "prompt": 200,
+          "requests": null,
+          "total": 200
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "model": null
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "model": "aux-model"
+          }
+        ]
+      }
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 15,
+              "requests": null,
+              "total": 15
+            },
+            "id": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 15,
+                  "requests": null,
+                  "total": 15
+                },
+                "model": "aux-model"
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 15,
+              "output": 0
+            }
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 100
+                },
+                "model": "main-model"
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 0
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 0,
+          "prompt": 115,
+          "requests": null,
+          "total": 115
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 15,
+              "requests": null,
+              "total": 15
+            },
+            "model": "aux-model"
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "model": "main-model"
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": true,
+          "counters": [
+            {
+              "attributionGap": false,
+              "delta": {
+                "cached": 0,
+                "completion": 0,
+                "prompt": 5,
+                "requests": null,
+                "total": 5
+              },
+              "id": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 0,
+                    "prompt": 5,
+                    "requests": null,
+                    "total": 5
+                  },
+                  "model": "aux-model"
+                }
+              ]
+            }
+          ],
+          "delta": {
+            "cached": 0,
+            "completion": 0,
+            "prompt": 5,
+            "requests": null,
+            "total": 5
+          },
+          "kind": "delta",
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 0,
+                "prompt": 5,
+                "requests": null,
+                "total": 5
+              },
+              "model": "aux-model"
+            }
+          ]
+        }
+      },
+      "name": "aux-preserved",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 10,
+              "requests": null,
+              "total": 10
+            },
+            "id": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 10,
+                  "requests": null,
+                  "total": 10
+                },
+                "model": "aux-model"
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 10,
+              "output": 0
+            }
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 100
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 0
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 0,
+          "prompt": 110,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "model": null
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 10,
+              "requests": null,
+              "total": 10
+            },
+            "model": "aux-model"
+          }
+        ]
+      }
+    },
+    {
+      "countInitial": true,
+      "current": {
+        "allocationComplete": false,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [
+          "unknown-metric",
+          "incomplete-attribution"
+        ],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "error": "usage_reading_incomplete"
+      },
+      "name": "counted-missing-requests",
+      "previous": null
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 11,
+              "prompt": 110,
+              "requests": null,
+              "total": 121
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 11,
+                  "prompt": 110,
+                  "requests": null,
+                  "total": 121
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 110,
+              "output": 11
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 11,
+          "prompt": 110,
+          "requests": null,
+          "total": 121
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 11,
+              "prompt": 110,
+              "requests": null,
+              "total": 121
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": false,
+          "counters": [
+            {
+              "attributionGap": false,
+              "delta": {
+                "cached": 0,
+                "completion": 1,
+                "prompt": 10,
+                "requests": null,
+                "total": 11
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 1,
+                    "prompt": 10,
+                    "requests": null,
+                    "total": 11
+                  },
+                  "model": null
+                }
+              ]
+            }
+          ],
+          "delta": {
+            "cached": 0,
+            "completion": 1,
+            "prompt": 10,
+            "requests": null,
+            "total": 11
+          },
+          "kind": "delta",
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 1,
+                "prompt": 10,
+                "requests": null,
+                "total": 11
+              },
+              "model": null
+            }
+          ]
+        }
+      },
+      "name": "growth",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      }
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 999
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "error": "usage_reading_inconsistent"
+      },
+      "name": "inconsistent-cursor",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      }
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": false,
+          "counters": [],
+          "delta": null,
+          "kind": "baseline",
+          "models": []
+        }
+      },
+      "name": "initial-baseline",
+      "previous": null
+    },
+    {
+      "countInitial": true,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": false,
+          "counters": [
+            {
+              "attributionGap": false,
+              "delta": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 10,
+                    "prompt": 100,
+                    "requests": null,
+                    "total": 110
+                  },
+                  "model": null
+                }
+              ]
+            }
+          ],
+          "delta": {
+            "cached": 0,
+            "completion": 10,
+            "prompt": 100,
+            "requests": null,
+            "total": 110
+          },
+          "kind": "delta",
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "model": null
+            }
+          ]
+        }
+      },
+      "name": "initial-delta",
+      "previous": null
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": "main-model"
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": "main-model"
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": true,
+          "counters": [],
+          "delta": {
+            "cached": 0,
+            "completion": 0,
+            "prompt": 0,
+            "requests": null,
+            "total": 0
+          },
+          "kind": "delta",
+          "models": []
+        }
+      },
+      "name": "reclassification",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      }
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 210,
+              "requests": null,
+              "total": 210
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 210,
+                  "requests": null,
+                  "total": 210
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 210,
+              "output": 0
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 0,
+          "prompt": 210,
+          "requests": null,
+          "total": 210
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 210,
+              "requests": null,
+              "total": 210
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": true,
+          "counters": [],
+          "delta": null,
+          "kind": "reset",
+          "models": []
+        }
+      },
+      "name": "removed-counter",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "id": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 100
+                },
+                "model": "aux-model"
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 0
+            }
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 0,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 100
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 0
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 0,
+          "prompt": 200,
+          "requests": null,
+          "total": 200
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "model": null
+          },
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 0,
+              "prompt": 100,
+              "requests": null,
+              "total": 100
+            },
+            "model": "aux-model"
+          }
+        ]
+      }
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 5,
+              "prompt": 50,
+              "requests": null,
+              "total": 55
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 5,
+                  "prompt": 50,
+                  "requests": null,
+                  "total": 55
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 50,
+              "output": 5
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 5,
+          "prompt": 50,
+          "requests": null,
+          "total": 55
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 5,
+              "prompt": 50,
+              "requests": null,
+              "total": 55
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "ok": {
+          "attributionGap": true,
+          "counters": [],
+          "delta": null,
+          "kind": "reset",
+          "models": []
+        }
+      },
+      "name": "reset",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      }
+    },
+    {
+      "countInitial": false,
+      "current": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "another-session",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      },
+      "expected": {
+        "error": "usage_series_mismatch"
+      },
+      "name": "series-mismatch",
+      "previous": {
+        "allocationComplete": true,
+        "counters": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "id": "session",
+            "models": [
+              {
+                "counts": {
+                  "cached": 0,
+                  "completion": 10,
+                  "prompt": 100,
+                  "requests": null,
+                  "total": 110
+                },
+                "model": null
+              }
+            ],
+            "reported": {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "input": 100,
+              "output": 10
+            }
+          }
+        ],
+        "counts": {
+          "cached": 0,
+          "completion": 10,
+          "prompt": 100,
+          "requests": null,
+          "total": 110
+        },
+        "id": "s1",
+        "inputAccounting": "excludes-cache",
+        "issues": [],
+        "models": [
+          {
+            "counts": {
+              "cached": 0,
+              "completion": 10,
+              "prompt": 100,
+              "requests": null,
+              "total": 110
+            },
+            "model": null
+          }
+        ]
+      }
+    }
+  ],
+  "normalize": [
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": true,
+          "allocations": [
+            {
+              "counterId": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 20,
+                "requests": null,
+                "total": 25
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 150.0,
+              "model": "aux-model",
+              "timeInferred": false
+            },
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 20,
+                "requests": null,
+                "total": 25
+              },
+              "id": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 5,
+                    "prompt": 20,
+                    "requests": null,
+                    "total": 25
+                  },
+                  "model": "aux-model"
+                }
+              ],
+              "reported": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "input": 20,
+                "output": 5
+              }
+            },
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 10,
+                    "prompt": 100,
+                    "requests": null,
+                    "total": 110
+                  },
+                  "model": null
+                }
+              ],
+              "reported": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "input": 100,
+                "output": 10
+              }
+            }
+          ],
+          "counts": {
+            "cached": 0,
+            "completion": 15,
+            "prompt": 120,
+            "requests": null,
+            "total": 135
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "model": null
+            },
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 20,
+                "requests": null,
+                "total": 25
+              },
+              "model": "aux-model"
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "additional",
+      "records": [
+        {
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "details": [
+            {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "firstSeen": 100.0,
+              "identity": [
+                "d1"
+              ],
+              "input": 20,
+              "lastSeen": 150.0,
+              "model": "aux-model",
+              "output": 5,
+              "requests": null,
+              "task": "aux"
+            }
+          ],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 100,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 10,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": true,
+          "allocations": [
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 20,
+                "completion": 5,
+                "prompt": 130,
+                "requests": null,
+                "total": 135
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 20,
+                "completion": 5,
+                "prompt": 130,
+                "requests": null,
+                "total": 135
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 20,
+                    "completion": 5,
+                    "prompt": 130,
+                    "requests": null,
+                    "total": 135
+                  },
+                  "model": null
+                }
+              ],
+              "reported": {
+                "cacheRead": 20,
+                "cacheWrite": 10,
+                "input": 100,
+                "output": 5
+              }
+            }
+          ],
+          "counts": {
+            "cached": 20,
+            "completion": 5,
+            "prompt": 130,
+            "requests": null,
+            "total": 135
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 20,
+                "completion": 5,
+                "prompt": 130,
+                "requests": null,
+                "total": 135
+              },
+              "model": null
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "cache-excludes",
+      "records": [
+        {
+          "cacheRead": 20,
+          "cacheWrite": 10,
+          "details": [],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 100,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 5,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": true,
+          "allocations": [
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 20,
+                "completion": 5,
+                "prompt": 130,
+                "requests": null,
+                "total": 135
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 20,
+                "completion": 5,
+                "prompt": 130,
+                "requests": null,
+                "total": 135
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 20,
+                    "completion": 5,
+                    "prompt": 130,
+                    "requests": null,
+                    "total": 135
+                  },
+                  "model": null
+                }
+              ],
+              "reported": {
+                "cacheRead": 20,
+                "cacheWrite": 10,
+                "input": 130,
+                "output": 5
+              }
+            }
+          ],
+          "counts": {
+            "cached": 20,
+            "completion": 5,
+            "prompt": 130,
+            "requests": null,
+            "total": 135
+          },
+          "id": "s1",
+          "inputAccounting": "includes-cache",
+          "issues": [],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 20,
+                "completion": 5,
+                "prompt": 130,
+                "requests": null,
+                "total": 135
+              },
+              "model": null
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "cache-includes",
+      "records": [
+        {
+          "cacheRead": 20,
+          "cacheWrite": 10,
+          "details": [],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 130,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 5,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "includes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": false,
+          "allocations": [
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": 15,
+                "prompt": 150,
+                "requests": null,
+                "total": 165
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 150.0,
+              "model": "main-model",
+              "timeInferred": false
+            },
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": null,
+                "prompt": null,
+                "requests": null,
+                "total": null
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": null,
+                    "prompt": null,
+                    "requests": null,
+                    "total": null
+                  },
+                  "model": null
+                },
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 15,
+                    "prompt": 150,
+                    "requests": null,
+                    "total": 165
+                  },
+                  "model": "main-model"
+                }
+              ],
+              "reported": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "input": 100,
+                "output": 10
+              }
+            }
+          ],
+          "counts": {
+            "cached": 0,
+            "completion": 10,
+            "prompt": 100,
+            "requests": null,
+            "total": 110
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [
+            "conflicting-counters",
+            "incomplete-attribution"
+          ],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": null,
+                "prompt": null,
+                "requests": null,
+                "total": null
+              },
+              "model": null
+            },
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 15,
+                "prompt": 150,
+                "requests": null,
+                "total": 165
+              },
+              "model": "main-model"
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "conflicting-included",
+      "records": [
+        {
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "details": [
+            {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "firstSeen": 100.0,
+              "identity": [
+                "d1"
+              ],
+              "input": 150,
+              "lastSeen": 150.0,
+              "model": "main-model",
+              "output": 15,
+              "requests": null,
+              "task": "main"
+            }
+          ],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 100,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 10,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": false,
+          "allocations": [
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 10,
+                    "prompt": 100,
+                    "requests": null,
+                    "total": 110
+                  },
+                  "model": null
+                }
+              ],
+              "reported": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "input": 100,
+                "output": 10
+              }
+            }
+          ],
+          "counts": {
+            "cached": 0,
+            "completion": 10,
+            "prompt": 100,
+            "requests": null,
+            "total": 110
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [
+            "unknown-metric",
+            "incomplete-attribution"
+          ],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "model": null
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "counted-missing-requests",
+      "records": [
+        {
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "details": [],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 100,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 10,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": "requests",
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": "requests",
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "error": "usage_counter_overflow"
+      },
+      "name": "counter-overflow",
+      "records": [
+        {
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "details": [
+            {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "firstSeen": 100.0,
+              "identity": [
+                "d1"
+              ],
+              "input": 1,
+              "lastSeen": 150.0,
+              "model": "aux-model",
+              "output": 0,
+              "requests": null,
+              "task": "aux"
+            }
+          ],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 18446744073709551615,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 0,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": true,
+          "allocations": [
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 60,
+                "requests": null,
+                "total": 65
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 150.0,
+              "model": "main-model",
+              "timeInferred": false
+            },
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 40,
+                "requests": null,
+                "total": 45
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 5,
+                    "prompt": 40,
+                    "requests": null,
+                    "total": 45
+                  },
+                  "model": null
+                },
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 5,
+                    "prompt": 60,
+                    "requests": null,
+                    "total": 65
+                  },
+                  "model": "main-model"
+                }
+              ],
+              "reported": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "input": 100,
+                "output": 10
+              }
+            }
+          ],
+          "counts": {
+            "cached": 0,
+            "completion": 10,
+            "prompt": 100,
+            "requests": null,
+            "total": 110
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 40,
+                "requests": null,
+                "total": 45
+              },
+              "model": null
+            },
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 60,
+                "requests": null,
+                "total": 65
+              },
+              "model": "main-model"
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "included-remainder",
+      "records": [
+        {
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "details": [
+            {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "firstSeen": 100.0,
+              "identity": [
+                "d1"
+              ],
+              "input": 60,
+              "lastSeen": 150.0,
+              "model": "main-model",
+              "output": 5,
+              "requests": null,
+              "task": "main"
+            }
+          ],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 100,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 10,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": true,
+          "allocations": [
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 10,
+                    "prompt": 100,
+                    "requests": null,
+                    "total": 110
+                  },
+                  "model": null
+                }
+              ],
+              "reported": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "input": 100,
+                "output": 10
+              }
+            }
+          ],
+          "counts": {
+            "cached": 0,
+            "completion": 10,
+            "prompt": 100,
+            "requests": null,
+            "total": 110
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "model": null
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "simple",
+      "records": [
+        {
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "details": [],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 100,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 10,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": false,
+          "allocations": [
+            {
+              "counterId": "detail:4e9ad01e3c8df4c21102054ca3ca44f0fb880fcdf16f88663164e20585f5dcbf",
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 20,
+                "requests": null,
+                "total": 25
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 150.0,
+              "model": "other-model",
+              "timeInferred": false
+            },
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": 0,
+                    "completion": 10,
+                    "prompt": 100,
+                    "requests": null,
+                    "total": 110
+                  },
+                  "model": null
+                }
+              ],
+              "reported": {
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "input": 100,
+                "output": 10
+              }
+            }
+          ],
+          "counts": {
+            "cached": null,
+            "completion": null,
+            "prompt": null,
+            "requests": null,
+            "total": null
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [
+            "unknown-coverage",
+            "incomplete-attribution"
+          ],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 10,
+                "prompt": 100,
+                "requests": null,
+                "total": 110
+              },
+              "model": null
+            },
+            {
+              "counts": {
+                "cached": 0,
+                "completion": 5,
+                "prompt": 20,
+                "requests": null,
+                "total": 25
+              },
+              "model": "other-model"
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "unknown-coverage",
+      "records": [
+        {
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "details": [
+            {
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "firstSeen": 100.0,
+              "identity": [
+                "d1"
+              ],
+              "input": 20,
+              "lastSeen": 150.0,
+              "model": "other-model",
+              "output": 5,
+              "requests": null,
+              "task": "other"
+            }
+          ],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": 100,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 10,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    },
+    {
+      "expected": {
+        "ok": {
+          "allocationComplete": false,
+          "allocations": [
+            {
+              "counterId": "session",
+              "counts": {
+                "cached": null,
+                "completion": 10,
+                "prompt": null,
+                "requests": null,
+                "total": null
+              },
+              "firstSeen": 100.0,
+              "lastSeen": 200.0,
+              "model": null,
+              "timeInferred": true
+            }
+          ],
+          "counters": [
+            {
+              "counts": {
+                "cached": null,
+                "completion": 10,
+                "prompt": null,
+                "requests": null,
+                "total": null
+              },
+              "id": "session",
+              "models": [
+                {
+                  "counts": {
+                    "cached": null,
+                    "completion": 10,
+                    "prompt": null,
+                    "requests": null,
+                    "total": null
+                  },
+                  "model": null
+                }
+              ],
+              "reported": {
+                "cacheRead": null,
+                "cacheWrite": null,
+                "input": null,
+                "output": 10
+              }
+            }
+          ],
+          "counts": {
+            "cached": null,
+            "completion": 10,
+            "prompt": null,
+            "requests": null,
+            "total": null
+          },
+          "id": "s1",
+          "inputAccounting": "excludes-cache",
+          "issues": [
+            "unknown-metric",
+            "incomplete-attribution"
+          ],
+          "lastActivityAt": 200.0,
+          "models": [
+            {
+              "counts": {
+                "cached": null,
+                "completion": 10,
+                "prompt": null,
+                "requests": null,
+                "total": null
+              },
+              "model": null
+            }
+          ],
+          "startedAt": 100.0
+        }
+      },
+      "name": "unknown-input",
+      "records": [
+        {
+          "cacheRead": null,
+          "cacheWrite": null,
+          "details": [],
+          "endedAt": 200.0,
+          "id": "s1",
+          "input": null,
+          "lastMessageAt": 200.0,
+          "model": "synthetic-model",
+          "output": 10,
+          "requests": null,
+          "startedAt": 100.0
+        }
+      ],
+      "spec": {
+        "activity": {
+          "session": "session_id",
+          "table": "activity",
+          "timestamp": "ts"
+        },
+        "coverage": {
+          "additional": [
+            "aux"
+          ],
+          "included": [
+            "main"
+          ]
+        },
+        "details": {
+          "firstSeen": "first_seen",
+          "lastSeen": "last_seen",
+          "model": "model",
+          "requests": null,
+          "session": "session_id",
+          "table": "details",
+          "task": "task",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "fileNames": [
+          "synthetic.db"
+        ],
+        "inputAccounting": "excludes-cache",
+        "root": "synthetic",
+        "sessions": {
+          "endedAt": "ended_at",
+          "id": "id",
+          "model": "model",
+          "requests": null,
+          "startedAt": "started_at",
+          "table": "sessions",
+          "tokens": {
+            "cacheRead": "cache_read",
+            "cacheWrite": "cache_write",
+            "input": "input",
+            "output": "output"
+          }
+        },
+        "unknownModels": []
+      }
+    }
+  ],
+  "window": [
+    {
+      "dates": [
+        "2026-06-16",
+        "2026-06-15T23:59:59Z",
+        "2026-07-15T23:59:59Z",
+        "2026-07-16T00:00:00Z",
+        "",
+        "not-a-timestamp"
+      ],
+      "expected": {
+        "dates": [
+          {
+            "contained": true,
+            "date": "2026-06-16",
+            "value": "2026-06-16"
+          },
+          {
+            "contained": false,
+            "date": "2026-06-15",
+            "value": "2026-06-15T23:59:59Z"
+          },
+          {
+            "contained": true,
+            "date": "2026-07-15",
+            "value": "2026-07-15T23:59:59Z"
+          },
+          {
+            "contained": false,
+            "date": "2026-07-16",
+            "value": "2026-07-16T00:00:00Z"
+          },
+          {
+            "contained": false,
+            "date": null,
+            "value": ""
+          },
+          {
+            "contained": false,
+            "date": null,
+            "value": "not-a-timestamp"
+          }
+        ],
+        "days": 30,
+        "end": "2026-07-15",
+        "start": "2026-06-16",
+        "timezoneOffsetMinutes": 0
+      },
+      "name": "default-thirty-utc",
+      "params": {
+        "now": "2026-07-15T12:00:00Z"
+      }
+    },
+    {
+      "dates": [
+        "2026-07-01T23:30:00Z",
+        "2026-07-08T23:30:00Z",
+        "2026-07-16T00:30:00Z"
+      ],
+      "expected": {
+        "dates": [
+          {
+            "contained": false,
+            "date": "2026-07-02",
+            "value": "2026-07-01T23:30:00Z"
+          },
+          {
+            "contained": true,
+            "date": "2026-07-09",
+            "value": "2026-07-08T23:30:00Z"
+          },
+          {
+            "contained": false,
+            "date": "2026-07-16",
+            "value": "2026-07-16T00:30:00Z"
+          }
+        ],
+        "days": 7,
+        "end": "2026-07-15",
+        "start": "2026-07-09",
+        "timezoneOffsetMinutes": -60
+      },
+      "name": "seven-days-offset-transition",
+      "params": {
+        "historyDays": "7",
+        "now": "2026-07-15T12:00:00Z",
+        "timezoneOffsetMinutes": -60,
+        "timezoneTransitions": [
+          {
+            "atEpochSeconds": 0,
+            "offsetMinutes": 120
+          }
+        ]
+      }
+    },
+    {
+      "dates": [
+        "2026-04-16",
+        "2026-04-17",
+        "2026-07-15"
+      ],
+      "expected": {
+        "dates": [
+          {
+            "contained": false,
+            "date": "2026-04-16",
+            "value": "2026-04-16"
+          },
+          {
+            "contained": true,
+            "date": "2026-04-17",
+            "value": "2026-04-17"
+          },
+          {
+            "contained": true,
+            "date": "2026-07-15",
+            "value": "2026-07-15"
+          }
+        ],
+        "days": 90,
+        "end": "2026-07-15",
+        "start": "2026-04-17",
+        "timezoneOffsetMinutes": 0
+      },
+      "name": "ninety-day-clamp",
+      "params": {
+        "historyDays": 999,
+        "now": "2026-07-15T12:00:00Z"
+      }
+    },
+    {
+      "dates": [
+        "1784073600",
+        "1784073600000",
+        "1784073600000000",
+        "0",
+        "-1"
+      ],
+      "expected": {
+        "dates": [
+          {
+            "contained": true,
+            "date": "2026-07-15",
+            "value": "1784073600"
+          },
+          {
+            "contained": true,
+            "date": "2026-07-15",
+            "value": "1784073600000"
+          },
+          {
+            "contained": true,
+            "date": "2026-07-15",
+            "value": "1784073600000000"
+          },
+          {
+            "contained": false,
+            "date": null,
+            "value": "0"
+          },
+          {
+            "contained": false,
+            "date": null,
+            "value": "-1"
+          }
+        ],
+        "days": 1,
+        "end": "2026-07-15",
+        "start": "2026-07-15",
+        "timezoneOffsetMinutes": 0
+      },
+      "name": "one-day-epoch-shapes",
+      "params": {
+        "historyDays": 1,
+        "now": "2026-07-15T00:30:00Z"
+      }
+    }
+  ]
+}

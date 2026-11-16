@@ -1,4 +1,4 @@
-use acop_usage_core::{InputAccounting, ReportedTokens};
+pub use acop_usage_core::{InputAccounting, ReportedTokens};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

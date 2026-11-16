@@ -90,12 +90,13 @@ pub fn exposition(facts: &[MeteringFact], gateway: Option<&UsageDocument>) -> St
 /// not the journal — and the scan stops at [`MAX_EXPORT_FACTS`], emitting
 /// `metera_export_truncated` so a partial projection cannot pass for the
 /// whole record.
+///
+/// The cache is split by what actually changes: the fact text is keyed by
+/// the journal watermark, so a gateway-only change never re-walks retained
+/// facts; the gateway text is keyed by the recorder's monotonic document
+/// revision, so a fact-only change never re-serializes the gateway document.
 pub fn render(host: &UsageSourceHost, gateway: Option<&UsageDocument>) -> LedgerResult<String> {
-    // A scrape is read-mostly: the journal changes on settlement, not on
-    // scrape, so the rendered text caches against the journal's write
-    // watermark instead of re-walking retained facts every time
-    // Prometheus asks.
-    host.exposition_cached(gateway_fingerprint(gateway), |host| {
+    let (facts, facts_truncated) = host.exposition_facts_cached(|host| {
         let mut projection = FactProjection::default();
         let mut cursor = None;
         loop {
@@ -106,22 +107,34 @@ pub fn render(host: &UsageSourceHost, gateway: Option<&UsageDocument>) -> Ledger
                 break;
             }
         }
-        Ok(projection.exposition(gateway))
-    })
+        Ok(projection.exposition_facts())
+    })?;
+    let revision = gateway.map(UsageDocument::revision).unwrap_or(0);
+    let (gateway_text, gateway_truncated) = host.exposition_gateway_cached(revision, || {
+        let mut text = String::new();
+        let truncated = write_gateway_families(&mut text, gateway);
+        (text, truncated)
+    });
+    let mut out = facts;
+    out.push_str(&gateway_text);
+    out.push_str(&terminator(facts_truncated || gateway_truncated));
+    Ok(out)
 }
 
-/// Cache key for one gateway document: the exposition folds its counters
-/// in, so a scrape with different counters may not reuse another's text.
-fn gateway_fingerprint(gateway: Option<&UsageDocument>) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    match gateway {
-        Some(document) => serde_json::to_string(document)
-            .unwrap_or_default()
-            .hash(&mut hasher),
-        None => 0u8.hash(&mut hasher),
+/// The truncation marker plus the OpenMetrics terminator.
+fn terminator(truncated: bool) -> String {
+    let mut out = String::new();
+    if truncated {
+        header(
+            &mut out,
+            "metera_export_truncated",
+            "Whether the retained-fact scan hit its cap or a family truncated at the series limit, so this exposition covers only part of the retained record.",
+            "gauge",
+        );
+        series(&mut out, "metera_export_truncated", &[], "1");
     }
-    hasher.finish()
+    out.push_str("# EOF\n");
+    out
 }
 
 /// One `(source, model, kind)` series over the token metrics.
@@ -254,22 +267,21 @@ impl FactProjection {
     /// `metera_export_truncated`, so a partial projection cannot pass for
     /// the whole record.
     fn exposition(&self, gateway: Option<&UsageDocument>) -> String {
+        let (mut out, facts_truncated) = self.exposition_facts();
+        let gateway_truncated = write_gateway_families(&mut out, gateway);
+        out.push_str(&terminator(facts_truncated || gateway_truncated));
+        out
+    }
+
+    /// The fact-only part of the exposition: balance, token and unknown
+    /// families plus the fact scan's own truncation flag. The gateway
+    /// families are appended by [`render`] from their own cache slot.
+    fn exposition_facts(&self) -> (String, bool) {
         let mut out = String::new();
         let truncated = self.truncated
             | write_balance_family(&mut out, &self.balance_latest)
-            | write_gateway_families(&mut out, gateway)
             | write_token_families(&mut out, self);
-        if truncated {
-            header(
-                &mut out,
-                "metera_export_truncated",
-                "Whether the retained-fact scan hit its cap or a family truncated at the series limit, so this exposition covers only part of the retained record.",
-                "gauge",
-            );
-            series(&mut out, "metera_export_truncated", &[], "1");
-        }
-        out.push_str("# EOF\n");
-        out
+        (out, truncated)
     }
 }
 
@@ -619,7 +631,9 @@ mod tests {
                     models: BTreeMap::from([("kimi-k2".to_owned(), 3)]),
                 },
             )]),
+            ..UsageDocument::default()
         }
+        .with_revision(1)
     }
 
     #[test]
@@ -684,13 +698,6 @@ mod tests {
 # HELP metera_balance_remaining Remaining account balance or quota share the journal retains, by scope and metric.
 # TYPE metera_balance_remaining gauge
 metera_balance_remaining{metric=\"balance.acme/credit.remaining\",scope=\"account:acme\",source=\"native:acme\",unit=\"USD\"} 4.10
-# HELP metera_gateway_agent_requests_total Requests the local LLM gateway handled, per day and calling agent.
-# TYPE metera_gateway_agent_requests_total counter
-metera_gateway_agent_requests_total{agent=\"claude-code\",day=\"2026-07-15\"} 2
-metera_gateway_agent_requests_total{agent=\"codex\",day=\"2026-07-15\"} 1
-# HELP metera_gateway_model_requests_total Requests the local LLM gateway handled, per day and model.
-# TYPE metera_gateway_model_requests_total counter
-metera_gateway_model_requests_total{day=\"2026-07-15\",model=\"kimi-k2\"} 3
 # HELP metera_usage_tokens Token totals the usage journal retains, by host-bound source, model and token kind.
 # TYPE metera_usage_tokens gauge
 metera_usage_tokens{kind=\"input\",model=\"kimi-k2\",source=\"native:codex\"} 175.50
@@ -698,6 +705,13 @@ metera_usage_tokens{kind=\"output\",model=\"kimi-k2\",source=\"native:codex\"} 2
 # HELP metera_usage_unknown_facts Retained readings with no published total — uncounted by the producer or withdrawn with a tainted series — by host-bound source, model and token kind.
 # TYPE metera_usage_unknown_facts gauge
 metera_usage_unknown_facts{kind=\"total\",model=\"kimi-k2\",source=\"native:codex\"} 1
+# HELP metera_gateway_agent_requests_total Requests the local LLM gateway handled, per day and calling agent.
+# TYPE metera_gateway_agent_requests_total counter
+metera_gateway_agent_requests_total{agent=\"claude-code\",day=\"2026-07-15\"} 2
+metera_gateway_agent_requests_total{agent=\"codex\",day=\"2026-07-15\"} 1
+# HELP metera_gateway_model_requests_total Requests the local LLM gateway handled, per day and model.
+# TYPE metera_gateway_model_requests_total counter
+metera_gateway_model_requests_total{day=\"2026-07-15\",model=\"kimi-k2\"} 3
 # EOF
 ";
         assert_eq!(exposition(&facts, Some(&document())), expected);
@@ -965,6 +979,7 @@ metera_usage_unknown_facts{kind=\"total\",model=\"kimi-k2\",source=\"native:code
         let document = UsageDocument {
             schema_version: "metera.llm-gateway-usage.v1".to_owned(),
             days: BTreeMap::from([("2026-07-15".to_owned(), UsageDay { agents, models })]),
+            ..UsageDocument::default()
         };
         let text = exposition(&[], Some(&document));
         assert!(

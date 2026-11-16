@@ -1,0 +1,232 @@
+{
+  "request": {
+    "associateMetadata": true,
+    "samples": [
+      {
+        "sampleId": "wake-empty-1",
+        "labels": {
+          "trigger_kind": "wake",
+          "outcome": "empty"
+        },
+        "tokens": {},
+        "active": false,
+        "trace": {
+          "expectedHops": 3,
+          "observedHops": 2
+        },
+        "metadata": {
+          "chain": "private-canary-chain",
+          "run": "run-private-canary"
+        }
+      },
+      {
+        "sampleId": "wake-empty-2",
+        "labels": {
+          "trigger_kind": "wake",
+          "outcome": "empty"
+        },
+        "tokens": {
+          "input": 40,
+          "output": 10,
+          "total": 50
+        },
+        "active": false,
+        "trace": {
+          "expectedHops": 2,
+          "observedHops": 2
+        },
+        "metadata": {
+          "chain": "private-canary-chain"
+        }
+      },
+      {
+        "sampleId": "wake-empty-1",
+        "labels": {
+          "trigger_kind": "wake",
+          "outcome": "empty"
+        },
+        "tokens": {
+          "input": 999
+        },
+        "active": true,
+        "metadata": {
+          "chain": "private-canary-chain"
+        }
+      },
+      {
+        "sampleId": "tool-1",
+        "labels": {
+          "trigger_kind": "tool",
+          "outcome": "ok",
+          "phase": "execute"
+        },
+        "tokens": {
+          "input": 120,
+          "cachedInput": 30,
+          "output": 25,
+          "total": 145
+        },
+        "active": true,
+        "trace": {
+          "expectedHops": 4,
+          "observedHops": 4
+        }
+      },
+      {
+        "sampleId": "tool-2",
+        "labels": {
+          "trigger_kind": "tool",
+          "outcome": "ok",
+          "phase": "execute"
+        },
+        "tokens": {
+          "input": 7
+        },
+        "active": true
+      },
+      {
+        "sampleId": "ambient-1",
+        "labels": {
+          "trigger_kind": "timer",
+          "outcome": "noop"
+        },
+        "tokens": {},
+        "trace": {
+          "expectedHops": 1,
+          "observedHops": 0
+        }
+      }
+    ]
+  },
+  "expected": {
+    "sampleCount": 5,
+    "duplicateSamples": 1,
+    "conflictingSamples": 1,
+    "groups": [
+      {
+        "labels": {
+          "outcome": "empty",
+          "trigger_kind": "wake"
+        },
+        "sampleCount": 2,
+        "consumedSamples": 1,
+        "tokens": {
+          "input": 40,
+          "cachedInput": null,
+          "output": 10,
+          "total": 50,
+          "overflowed": false
+        },
+        "idle": {
+          "activeSamples": 0,
+          "idleSamples": 2,
+          "unclassifiedSamples": 0,
+          "density": {
+            "numerator": 2,
+            "denominator": 2,
+            "perMille": 1000
+          }
+        },
+        "trace": {
+          "traceSamples": 2,
+          "completeSamples": 1,
+          "incompleteSamples": 1,
+          "expectedHops": 5,
+          "observedHops": 4,
+          "completeness": {
+            "numerator": 4,
+            "denominator": 5,
+            "perMille": 800
+          }
+        },
+        "metadata": {
+          "metadataSamples": 2,
+          "keys": [
+            "chain",
+            "run"
+          ]
+        }
+      },
+      {
+        "labels": {
+          "outcome": "noop",
+          "trigger_kind": "timer"
+        },
+        "sampleCount": 1,
+        "consumedSamples": 0,
+        "tokens": {
+          "input": null,
+          "cachedInput": null,
+          "output": null,
+          "total": null,
+          "overflowed": false
+        },
+        "idle": {
+          "activeSamples": 0,
+          "idleSamples": 0,
+          "unclassifiedSamples": 1,
+          "density": null
+        },
+        "trace": {
+          "traceSamples": 1,
+          "completeSamples": 0,
+          "incompleteSamples": 1,
+          "expectedHops": 1,
+          "observedHops": 0,
+          "completeness": {
+            "numerator": 0,
+            "denominator": 1,
+            "perMille": 0
+          }
+        },
+        "metadata": {
+          "metadataSamples": 0,
+          "keys": []
+        }
+      },
+      {
+        "labels": {
+          "outcome": "ok",
+          "phase": "execute",
+          "trigger_kind": "tool"
+        },
+        "sampleCount": 2,
+        "consumedSamples": 2,
+        "tokens": {
+          "input": 127,
+          "cachedInput": 30,
+          "output": 25,
+          "total": 145,
+          "overflowed": false
+        },
+        "idle": {
+          "activeSamples": 2,
+          "idleSamples": 0,
+          "unclassifiedSamples": 0,
+          "density": {
+            "numerator": 0,
+            "denominator": 2,
+            "perMille": 0
+          }
+        },
+        "trace": {
+          "traceSamples": 1,
+          "completeSamples": 1,
+          "incompleteSamples": 0,
+          "expectedHops": 4,
+          "observedHops": 4,
+          "completeness": {
+            "numerator": 4,
+            "denominator": 4,
+            "perMille": 1000
+          }
+        },
+        "metadata": {
+          "metadataSamples": 0,
+          "keys": []
+        }
+      }
+    ],
+    "truncated": false
+  }
+}

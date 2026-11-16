@@ -52,6 +52,7 @@
 pub mod agent;
 pub mod binding;
 pub mod collection;
+pub mod counters;
 pub mod describe;
 pub mod exhaustion;
 pub mod failure;

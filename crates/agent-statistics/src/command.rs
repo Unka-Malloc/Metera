@@ -173,9 +173,28 @@ fn summarize_agent_history(
     warnings: &mut Vec<Value>,
 ) -> HistoryUsageSummary {
     match crate::host::host() {
-        Ok(host) => {
-            (host.summarize_agent_history)(def, params, window, warnings).unwrap_or_default()
-        }
+        Ok(host) => match (host.summarize_agent_history)(def, params, window, warnings) {
+            Ok(history) => history,
+            Err(error) => {
+                // A failed reader is not "this agent used nothing": the
+                // summary carries the skip so the report can reconcile the
+                // undercount, and the warning names the reason. The scan
+                // continues for the agents that did read.
+                warnings.push(json!({
+                    "code": "agent_history_read_failed",
+                    "agentId": def.id,
+                    "reason": error.to_string(),
+                }));
+                HistoryUsageSummary {
+                    source: Some("native-usage-source-unavailable"),
+                    skipped: vec![json!({
+                        "code": "agent_history_read_failed",
+                        "agentId": def.id,
+                    })],
+                    ..HistoryUsageSummary::default()
+                }
+            }
+        },
         Err(_) => HistoryUsageSummary {
             source: Some("native-usage-source-unavailable"),
             skipped: vec![json!({"code": "native_usage_source_unavailable", "agentId": def.id})],
