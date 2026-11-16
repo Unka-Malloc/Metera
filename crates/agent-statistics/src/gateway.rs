@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
 const SCHEMA: &str = "metera.llm-gateway-usage.v1";
@@ -15,6 +16,15 @@ const MAX_USAGE_BYTES: usize = 512 * 1024;
 const MAX_DAYS: usize = 90;
 pub(crate) const MAX_MODELS_PER_DAY: usize = 64;
 const MAX_MODEL_BYTES: usize = 128;
+
+/// How long a counted request may stay in memory before the recorder writes
+/// the document. The write is still atomic (temp file, fsync, rename); only
+/// its cadence changes from every request to at most once per interval.
+///
+/// A crash can lose at most this window of request counters. The counters are
+/// operational traffic figures, not the metering ledger, so the bound is the
+/// same durability trade a bounded batch always makes.
+const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
 
 /// One retained day of request counters. Constructed only by the recorder;
 /// read by the snapshot and the metrics exposition.
@@ -32,6 +42,11 @@ pub struct UsageDay {
 pub struct UsageDocument {
     pub(crate) schema_version: String,
     pub(crate) days: BTreeMap<String, UsageDay>,
+    /// Monotonic counter revision. It is process state, not part of the
+    /// retained wire document: a reader comparing two documents uses this
+    /// integer instead of serializing the whole document to fingerprint it.
+    #[serde(skip)]
+    pub(crate) revision: u64,
 }
 
 impl Default for UsageDocument {
@@ -39,27 +54,95 @@ impl Default for UsageDocument {
         Self {
             schema_version: SCHEMA.to_owned(),
             days: BTreeMap::new(),
+            revision: 0,
         }
     }
 }
 
+impl UsageDocument {
+    /// The revision this document was read at. `0` means the document was
+    /// deserialized rather than taken from a live recorder, so a caller must
+    /// not use it as a cache key.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Attach a revision, for tests and hosts that keep their own counter
+    /// revision. Production documents take the recorder's revision.
+    #[cfg(test)]
+    pub(crate) fn with_revision(mut self, revision: u64) -> Self {
+        self.revision = revision;
+        self
+    }
+}
+
+/// The mutable state behind the recorder's lock: the document, whether it
+/// differs from the file, when the last write attempt happened (successful
+/// or not), and a monotonic revision the metrics exposition can compare as
+/// an integer.
+struct RecorderState {
+    document: UsageDocument,
+    dirty: bool,
+    last_attempt: Instant,
+    revision: u64,
+}
+
 pub struct GatewayUsageRecorder {
     path: PathBuf,
-    document: Mutex<UsageDocument>,
+    /// The shortest gap between two write attempts. A failed attempt waits a
+    /// full interval before the next one, so a persistent write failure never
+    /// turns every counted request into a serialization/fsync/rename retry.
+    flush_interval: Duration,
+    state: Mutex<RecorderState>,
 }
 
 impl GatewayUsageRecorder {
     pub fn open(path: PathBuf) -> Result<Self> {
+        Self::with_interval(path, FLUSH_INTERVAL)
+    }
+
+    fn with_interval(path: PathBuf, flush_interval: Duration) -> Result<Self> {
         let document = read_private_text_bounded(&path, MAX_USAGE_BYTES)?
             .and_then(|text| serde_json::from_str::<UsageDocument>(&text).ok())
             .filter(|document| document.schema_version == SCHEMA)
             .unwrap_or_default();
         Ok(Self {
             path,
-            document: Mutex::new(document),
+            flush_interval,
+            state: Mutex::new(RecorderState {
+                document,
+                dirty: false,
+                last_attempt: Instant::now(),
+                // The document read (or empty) is revision 1, so a scrape
+                // that cached it cannot reuse that key after the first
+                // counted request increments to 2.
+                revision: 1,
+            }),
         })
     }
 
+    /// A recorder whose first counted request is already due for a write.
+    /// Tests need the failed-write branch without waiting a real interval.
+    #[cfg(test)]
+    fn open_due(path: PathBuf, flush_interval: Duration) -> Result<Self> {
+        let recorder = Self::with_interval(path, flush_interval)?;
+        {
+            let mut state = recorder
+                .state
+                .lock()
+                .expect("a fresh recorder lock is uncontended");
+            state.last_attempt = Instant::now()
+                .checked_sub(flush_interval)
+                .expect("the test host has been up for the test interval");
+        }
+        Ok(recorder)
+    }
+
+    /// Count one request, reading the model out of the raw request body.
+    ///
+    /// Kept for callers that hold the body; the gateway itself should pass
+    /// the model it already parsed to [`Self::record_model`] so the body is
+    /// never parsed a second time on the hot path.
     pub fn record(&self, path: &str, user_agent: Option<&str>, body: &[u8]) {
         let Some(agent) = gateway_agent(path, user_agent) else {
             return;
@@ -67,51 +150,123 @@ impl GatewayUsageRecorder {
         let Some(model) = gateway_model(body) else {
             return;
         };
-        let day = OffsetDateTime::now_utc().date().to_string();
-        let Ok(mut document) = self.document.lock() else {
+        self.count(agent, &model);
+    }
+
+    /// Count one request whose model the gateway already parsed.
+    ///
+    /// The model is validated against the same bound as a body-derived one:
+    /// a caller cannot widen the retained document by passing arbitrary text.
+    pub fn record_model(&self, path: &str, user_agent: Option<&str>, model: &str) {
+        let Some(agent) = gateway_agent(path, user_agent) else {
             return;
         };
-        let usage = document.days.entry(day).or_default();
+        let Some(model) = bounded_model(model) else {
+            return;
+        };
+        self.count(agent, &model);
+    }
+
+    fn count(&self, agent: &'static str, model: &str) {
+        let day = OffsetDateTime::now_utc().date().to_string();
+        let mut state = match self.state.lock() {
+            Ok(state) => state,
+            Err(_) => return,
+        };
+        let usage = state.document.days.entry(day).or_default();
         increment(&mut usage.agents, agent);
-        if usage.models.contains_key(&model) || usage.models.len() < MAX_MODELS_PER_DAY {
-            increment(&mut usage.models, &model);
+        if usage.models.contains_key(model) || usage.models.len() < MAX_MODELS_PER_DAY {
+            increment(&mut usage.models, model);
         } else {
             increment(&mut usage.models, "Other");
         }
-        while document.days.len() > MAX_DAYS {
-            let Some(oldest) = document.days.keys().next().cloned() else {
+        while state.document.days.len() > MAX_DAYS {
+            let Some(oldest) = state.document.days.keys().next().cloned() else {
                 break;
             };
-            document.days.remove(&oldest);
+            state.document.days.remove(&oldest);
         }
-        if let Ok(encoded) = serde_json::to_string(&*document) {
-            let _ = atomic_write_private_text_bounded(&self.path, &encoded, MAX_USAGE_BYTES);
+        state.dirty = true;
+        state.revision = state.revision.wrapping_add(1);
+        if state.last_attempt.elapsed() >= self.flush_interval {
+            let _ = write_if_dirty(&self.path, &mut state, Instant::now());
         }
     }
 
-    /// A consistent copy of the retained document, for read-only projections
-    /// such as the metrics exposition.
-    pub fn document(&self) -> UsageDocument {
-        self.document
+    /// Write the in-memory document now if it changed. Idempotent: a clean
+    /// recorder does no I/O. Also called from `Drop` so a process that exits
+    /// between intervals does not lose the counters it accepted.
+    pub fn flush(&self) -> Result<()> {
+        let mut state = self
+            .state
             .lock()
-            .map(|document| document.clone())
+            .map_err(|_| anyhow::anyhow!("gateway usage recorder state is unavailable"))?;
+        write_if_dirty(&self.path, &mut state, Instant::now())
+    }
+
+    /// The monotonic revision of the in-memory document. It changes exactly
+    /// when a counter changes, so a scrape can compare this integer instead
+    /// of serializing the whole document to fingerprint it.
+    pub fn revision(&self) -> u64 {
+        self.state
+            .lock()
+            .map(|state| state.revision)
+            .unwrap_or_default()
+    }
+
+    /// A consistent copy of the retained document, for read-only projections
+    /// such as the metrics exposition. The copy carries the counter revision
+    /// it was taken at.
+    pub fn document(&self) -> UsageDocument {
+        self.state
+            .lock()
+            .map(|state| {
+                let mut document = state.document.clone();
+                document.revision = state.revision;
+                document
+            })
             .unwrap_or_default()
     }
 
     pub fn snapshot(&self) -> Value {
-        let Ok(document) = self.document.lock() else {
+        let Ok(state) = self.state.lock() else {
             return json!({"ok": false, "schemaVersion": SCHEMA, "days": []});
         };
         json!({
             "ok": true,
             "schemaVersion": SCHEMA,
-            "days": document.days.iter().map(|(date, usage)| json!({
+            "days": state.document.days.iter().map(|(date, usage)| json!({
                 "date": date,
                 "agents": usage.agents,
                 "models": usage.models,
             })).collect::<Vec<_>>(),
         })
     }
+}
+
+impl Drop for GatewayUsageRecorder {
+    fn drop(&mut self) {
+        let _ = self.flush();
+    }
+}
+
+/// Serialize and atomically replace the document when it is dirty.
+///
+/// The attempt is charged to the cadence before the I/O starts: whether
+/// serialization, temporary-file creation, fsync or rename fails, the next
+/// automatic attempt waits for the interval instead of replaying the failed
+/// write on every counted request. A failed write keeps the dirty flag, so
+/// that later attempt (or `Drop`) still persists the counters instead of
+/// silently dropping them.
+fn write_if_dirty(path: &Path, state: &mut RecorderState, attempted_at: Instant) -> Result<()> {
+    if !state.dirty {
+        return Ok(());
+    }
+    state.last_attempt = attempted_at;
+    let encoded = serde_json::to_string(&state.document)?;
+    atomic_write_private_text_bounded(path, &encoded, MAX_USAGE_BYTES)?;
+    state.dirty = false;
+    Ok(())
 }
 
 pub fn read_usage(path: &Path) -> Result<Value> {
@@ -137,6 +292,12 @@ fn gateway_agent(path: &str, user_agent: Option<&str>) -> Option<&'static str> {
 fn gateway_model(body: &[u8]) -> Option<String> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let raw = value.get("model")?.as_str()?.trim();
+    bounded_model(raw)
+}
+
+/// The one model bound both the body path and the pre-parsed path apply.
+fn bounded_model(raw: &str) -> Option<String> {
+    let raw = raw.trim();
     if raw.is_empty()
         || raw.len() > MAX_MODEL_BYTES
         || !raw
@@ -151,6 +312,17 @@ fn gateway_model(body: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn recorder(label: &str) -> (PathBuf, GatewayUsageRecorder) {
+        let root = std::env::temp_dir().join(format!(
+            "metera-gateway-usage-{label}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        collection_store::fs::ensure_private_dir(&root).unwrap();
+        let path = root.join("usage.json");
+        let recorder = GatewayUsageRecorder::open(path.clone()).unwrap();
+        (root, recorder)
+    }
 
     #[test]
     fn gateway_request_attribution_is_path_and_model_bounded() {
@@ -167,11 +339,8 @@ mod tests {
 
     #[test]
     fn recorder_persists_separate_agent_and_model_request_counts() {
-        let root =
-            std::env::temp_dir().join(format!("metera-gateway-usage-{}", uuid::Uuid::new_v4()));
-        collection_store::fs::ensure_private_dir(&root).unwrap();
+        let (root, recorder) = recorder("counts");
         let path = root.join("usage.json");
-        let recorder = GatewayUsageRecorder::open(path.clone()).unwrap();
         recorder.record(
             "/v1/responses",
             Some("codex-cli"),
@@ -182,12 +351,92 @@ mod tests {
             Some("claude-code"),
             br#"{"model":"deepseek-chat"}"#,
         );
+        recorder.flush().unwrap();
         let reloaded = read_usage(&path).unwrap();
         let day = &reloaded["days"][0];
         assert_eq!(day["agents"]["codex"], json!(1));
         assert_eq!(day["agents"]["claude-code"], json!(1));
         assert_eq!(day["models"]["kimi-k2"], json!(1));
         assert_eq!(day["models"]["deepseek-chat"], json!(1));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn requests_batch_in_memory_until_flush_and_drop() {
+        let (root, recorder) = recorder("batching");
+        let path = root.join("usage.json");
+        let before = recorder.document();
+        assert_eq!(before.revision(), 1, "the opened document has a revision");
+        recorder.record_model("/v1/responses", None, "kimi-k2");
+        recorder.record_model("/v1/responses", None, "kimi-k2");
+        assert!(
+            !path.exists(),
+            "a fresh recorder does not write on every counted request"
+        );
+        assert_eq!(recorder.revision(), 3);
+        assert_eq!(
+            recorder.document().revision(),
+            3,
+            "the document copy names the revision a scrape can cache"
+        );
+        recorder.flush().unwrap();
+        assert!(path.exists(), "flush writes the batched counters");
+        let reloaded = read_usage(&path).unwrap();
+        assert_eq!(reloaded["days"][0]["models"]["kimi-k2"], json!(2));
+
+        // A second batch is persisted by Drop, the crash-adjacent fallback.
+        recorder.record_model("/v1/messages", None, "deepseek-chat");
+        drop(recorder);
+        let reloaded = read_usage(&path).unwrap();
+        let day = &reloaded["days"][0];
+        assert_eq!(day["models"]["kimi-k2"], json!(2));
+        assert_eq!(day["models"]["deepseek-chat"], json!(1));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_failed_write_waits_for_the_next_interval_not_the_next_request() {
+        let root = std::env::temp_dir().join(format!(
+            "metera-gateway-usage-failed-write-{}",
+            uuid::Uuid::new_v4()
+        ));
+        collection_store::fs::ensure_private_dir(&root).unwrap();
+        let path = root.join("usage.json");
+        let recorder =
+            GatewayUsageRecorder::open_due(path.clone(), Duration::from_secs(10)).unwrap();
+        // A directory at the leaf makes the atomic replace fail
+        // deterministically at its regular-file check.
+        std::fs::create_dir(&path).unwrap();
+
+        // The first counted request is due, attempts the write and fails.
+        recorder.record_model("/v1/responses", None, "kimi-k2");
+        assert!(path.is_dir(), "the failed attempt left the leaf untouched");
+
+        // Remove the obstacle. If a failure re-armed the cadence, the next
+        // request would replay serialization/fsync/rename immediately.
+        std::fs::remove_dir(&path).unwrap();
+        for _ in 0..3 {
+            recorder.record_model("/v1/responses", None, "kimi-k2");
+        }
+        assert!(
+            !path.exists(),
+            "a failed write must wait for the interval, not retry per request"
+        );
+
+        recorder.flush().unwrap();
+        assert!(path.is_file(), "the explicit flush persists the batch");
+        let reloaded = read_usage(&path).unwrap();
+        assert_eq!(reloaded["days"][0]["models"]["kimi-k2"], json!(4));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn pre_parsed_models_are_bounded_like_body_models() {
+        let (root, recorder) = recorder("bounds");
+        recorder.record_model("/v1/responses", None, "bad model");
+        assert_eq!(recorder.revision(), 1, "an invalid model is not counted");
+        recorder.record_model("/v1/responses", None, "ok-model");
+        assert_eq!(recorder.revision(), 2);
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -31,6 +31,22 @@ transport's facts; the store's facts stop at the counter object.
 - **`includes` is set on shared subsets**: cached input inside input,
   input and output inside a reported total — so a total is never summed
   with its own parts.
+- **A read resumes from a persisted checkpoint.** The source accepts a
+  `ReadCheckpoint` (byte offset, store-line ordinal, full-prefix SHA-256) and
+  verifies every consumed byte before seeking there instead of reopening at
+  byte zero — so a same-length edit anywhere in the settled region is
+  detected, not only one near the offset. `agent-statistics` persists the
+  checkpoint per `(session, source_epoch)` in the journal metadata table
+  after a successful settle. A changed prefix is reported as `rescanned` and
+  replayed from the start rather than inventing an increment.
+- **One pathological line cannot cut off the tail.** A line above
+  `MAX_LINE_BYTES` is drained and counted in `oversized_lines`; the healthy
+  tail behind it still settles. There is no session-wide byte ceiling.
+- **The host may name the measurement.** A payload's observation id is
+  its line position inside the store. When the same call also arrives
+  from a gateway forward, the host binds both reports with one
+  host-issued measurement reference (`collect_transcript_session_measured`
+  in `agent-statistics`); the store never carries that identity.
 
 ## What it is not
 

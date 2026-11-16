@@ -22,7 +22,8 @@ pub mod stored;
 
 use acop::{Codec, SessionEntry, StoreScan, TranscriptUsage, UsageTemporality, store};
 use serde_json::{Value, json};
-use std::io::BufRead;
+use sha2::{Digest, Sha256};
+use std::io::{BufRead, Read, Seek, SeekFrom};
 use std::path::Path;
 use token_usage_detector::metrics;
 use token_usage_detector::usage::wire;
@@ -81,21 +82,76 @@ pub struct TranscriptSource<'a> {
     usage: TranscriptUsage,
 }
 
-/// What one session file yielded: the payloads to publish and the count of
-/// undecodable lines, which the caller may surface but the store never
-/// explains twice.
+/// What one session file yielded: the payloads to publish, the store
+/// defects the caller may surface, and the position a later collection
+/// resumes from.
 pub struct Collected {
     pub payloads: Vec<Value>,
     pub skipped_lines: usize,
-    /// The session's bytes ran past [`MAX_SESSION_BYTES`]: `payloads`
-    /// holds the explicitly partial prefix the ceiling allowed.
-    pub truncated: bool,
+    /// Lines refused because one exceeded [`MAX_LINE_BYTES`]. The line is
+    /// skipped, never allowed to cut the healthy tail off the session.
+    pub oversized_lines: usize,
+    /// The persisted prefix no longer matched the store, so the read
+    /// restarted from the beginning and every payload was replayed.
+    pub rescanned: bool,
+    /// The position after the last consumed line.
+    pub checkpoint: ReadCheckpoint,
 }
 
-/// One session's file bytes a single read may walk before it must stop:
-/// a runaway or dumped store settles its prefix, never the host's
-/// memory. Sized far above a real rollout transcript.
-pub const MAX_SESSION_BYTES: u64 = 64 * 1024 * 1024;
+/// The largest single store line one read will allocate. A line past it is
+/// drained and refused — a pathological record cannot make a healthy
+/// session's tail unreachable or turn one read into unbounded memory.
+pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+
+/// The read buffer used to recompute the checkpoint's prefix digest. The
+/// digest covers every consumed byte, not a window, so an edit anywhere
+/// before the offset is detected; the buffer only bounds allocation.
+const CHECKPOINT_HASH_BYTES: usize = 64 * 1024;
+
+/// A persisted position in one session's transcript.
+///
+/// The host persists this per `(session, source_epoch)`; the source only
+/// reads it. `line_ordinal` is the count of every store line already
+/// consumed — the settled observation identity uses the same ordinal, so a
+/// resumed read numbers new lines exactly as an unresumed one would.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ReadCheckpoint {
+    pub byte_offset: u64,
+    pub line_ordinal: u64,
+    /// SHA-256 over every byte before `byte_offset`. Hashing the whole
+    /// prefix (not only a window near the offset) is what makes a
+    /// same-length edit anywhere in the settled region a detectable rescan.
+    pub prefix_digest: [u8; 32],
+}
+
+impl ReadCheckpoint {
+    /// The digest as the lowercase hex the journal metadata stores.
+    pub fn digest_hex(&self) -> String {
+        let mut text = String::with_capacity(64);
+        for byte in self.prefix_digest {
+            let _ = std::fmt::Write::write_fmt(&mut text, format_args!("{byte:02x}"));
+        }
+        text
+    }
+
+    /// Inverse of [`Self::digest_hex`]. A malformed digest yields `None`,
+    /// so a corrupted metadata row is treated as "no checkpoint".
+    pub fn from_hex(byte_offset: u64, line_ordinal: u64, digest: &str) -> Option<Self> {
+        if digest.len() != 64 {
+            return None;
+        }
+        let mut prefix_digest = [0u8; 32];
+        for (index, pair) in digest.as_bytes().chunks_exact(2).enumerate() {
+            let text = std::str::from_utf8(pair).ok()?;
+            prefix_digest[index] = u8::from_str_radix(text, 16).ok()?;
+        }
+        Some(Self {
+            byte_offset,
+            line_ordinal,
+            prefix_digest,
+        })
+    }
+}
 
 /// The read's outcome beyond the payloads themselves.
 #[derive(Clone, Copy, Debug, Default)]
@@ -103,9 +159,33 @@ pub struct ReadStats {
     /// Native lines that failed to decode — a store defect the caller
     /// must see, since swallowing it would read as "no usage".
     pub skipped_lines: usize,
-    /// The session's bytes ran past [`MAX_SESSION_BYTES`]: the read
-    /// stopped and the emitted prefix is explicitly partial.
-    pub truncated: bool,
+    /// Lines refused because one exceeded [`MAX_LINE_BYTES`].
+    pub oversized_lines: usize,
+    /// The resume checkpoint did not match the store: this read restarted
+    /// from byte zero and its payloads are a rescan, not an increment.
+    pub rescanned: bool,
+    /// Bytes consumed from the resume position (oversized lines included).
+    pub bytes_read: u64,
+    /// Lines consumed from the resume position (skipped lines included).
+    pub lines_read: u64,
+    /// SHA-256 over every byte consumed up to the final position.
+    pub prefix_digest: [u8; 32],
+}
+
+impl ReadStats {
+    /// The position a caller persists after this read succeeds. A rescan
+    /// discards the stale start and reports the position from byte zero.
+    pub fn checkpoint(&self, start: Option<&ReadCheckpoint>) -> ReadCheckpoint {
+        let (byte_offset, line_ordinal) = match (self.rescanned, start) {
+            (false, Some(start)) => (start.byte_offset, start.line_ordinal),
+            _ => (0, 0),
+        };
+        ReadCheckpoint {
+            byte_offset: byte_offset.saturating_add(self.bytes_read),
+            line_ordinal: line_ordinal.saturating_add(self.lines_read),
+            prefix_digest: self.prefix_digest,
+        }
+    }
 }
 
 /// Payloads one emitted batch carries: the publish bound the wire
@@ -118,12 +198,27 @@ enum BatchState {
     Decoded(std::vec::IntoIter<Value>),
     Lines {
         reader: std::io::BufReader<std::fs::File>,
+        /// Bytes consumed from the resume position.
         bytes: u64,
-        line_no: usize,
-        delimiter_pending: bool,
+        /// Store-line ordinal of the next line, counted from the store's
+        /// first line even when the read resumed mid-file.
+        line_no: u64,
+        /// The ordinal this read started at: `lines_read` is relative to it.
+        line_base: u64,
+        /// Every byte consumed so far, seeded with the verified prefix when
+        /// the read resumed, for the checkpoint digest.
+        hasher: Sha256,
         pending: Vec<Value>,
     },
     Failed(Option<acop::Error>),
+}
+
+/// The read bounds: a resume position and the line allocation guard. Bundled
+/// so the streaming entry keeps a readable argument list.
+#[derive(Clone, Copy)]
+struct ReadBounds<'a> {
+    start: Option<&'a ReadCheckpoint>,
+    max_line_bytes: usize,
 }
 
 /// What one store line projects to under the spec.
@@ -166,32 +261,52 @@ impl<'a> TranscriptSource<'a> {
         scope_ref: &str,
         fallback_observed_at: &str,
     ) -> acop::Result<Collected> {
+        self.collect_from(entry, source_epoch, scope_ref, fallback_observed_at, None)
+    }
+
+    /// [`Self::collect`] from a persisted checkpoint. A checkpoint whose
+    /// consumed prefix no longer matches the store is discarded and the read
+    /// reports `rescanned`.
+    pub fn collect_from(
+        &self,
+        entry: &SessionEntry,
+        source_epoch: &str,
+        scope_ref: &str,
+        fallback_observed_at: &str,
+        start: Option<&ReadCheckpoint>,
+    ) -> acop::Result<Collected> {
         let stats = std::cell::Cell::new(ReadStats::default());
         let mut payloads = Vec::new();
-        for batch in
-            self.payload_batches(entry, source_epoch, scope_ref, fallback_observed_at, &stats)
-        {
+        for batch in self.payload_batches_from(
+            entry,
+            source_epoch,
+            scope_ref,
+            fallback_observed_at,
+            &stats,
+            start,
+        ) {
             payloads.extend(batch?);
         }
         let stats = stats.get();
         Ok(Collected {
             payloads,
             skipped_lines: stats.skipped_lines,
-            truncated: stats.truncated,
+            oversized_lines: stats.oversized_lines,
+            rescanned: stats.rescanned,
+            checkpoint: stats.checkpoint(start),
         })
     }
 
     /// Stream one session's payloads in publish-sized batches.
     ///
     /// A file-backed session is never materialized: it streams through a
-    /// buffered reader bounded to `byte_ceiling` total bytes, every line
-    /// is read with the remaining budget (a line the budget cuts mid-way
-    /// settles nothing and marks the prefix truncated), and each batch
-    /// carries at most [`MAX_BATCH_OBSERVATIONS`] payloads — peak memory
-    /// is one batch plus one budgeted line. A container session is
-    /// different: `decode_session` materializes the canonical
-    /// conversation by contract, so its bound is the codec's own.
-    /// `stats` reports skipped lines and truncation as they happen.
+    /// buffered reader whose line allocation is bounded by
+    /// [`MAX_LINE_BYTES`], a pathological line is drained and refused rather
+    /// than cutting the rest of the session off, and each batch carries at
+    /// most `MAX_BATCH_OBSERVATIONS` payloads — peak memory is one batch
+    /// plus one bounded line. A container session is different:
+    /// `decode_session` materializes the canonical conversation by contract,
+    /// so its bound is the codec's own.
     pub fn payload_batches(
         &'a self,
         entry: &'a SessionEntry,
@@ -200,27 +315,59 @@ impl<'a> TranscriptSource<'a> {
         fallback_observed_at: &'a str,
         stats: &'a std::cell::Cell<ReadStats>,
     ) -> impl Iterator<Item = acop::Result<Vec<Value>>> + 'a {
-        self.payload_batches_up_to(
+        self.payload_batches_from(
             entry,
             source_epoch,
             scope_ref,
             fallback_observed_at,
             stats,
-            MAX_SESSION_BYTES,
+            None,
         )
     }
 
-    /// `payload_batches` with the byte ceiling explicit, so tests can
-    /// drive the truncation branch without writing a real 64MiB store.
-    fn payload_batches_up_to(
+    /// [`Self::payload_batches`] resuming from a persisted checkpoint.
+    ///
+    /// The open verifies the checkpoint's whole consumed prefix and then
+    /// seeks to the offset; an append-only store therefore costs one
+    /// sequential hash instead of a reopen-and-reparse, and no settled
+    /// record is projected or replayed again. A mismatched prefix (or a file
+    /// shorter than the checkpoint) restarts at zero and reports `rescanned`,
+    /// so the caller knows the payloads are a replay rather than new lines.
+    pub fn payload_batches_from(
         &'a self,
         entry: &'a SessionEntry,
         source_epoch: &'a str,
         scope_ref: &'a str,
         fallback_observed_at: &'a str,
         stats: &'a std::cell::Cell<ReadStats>,
-        byte_ceiling: u64,
+        start: Option<&'a ReadCheckpoint>,
     ) -> impl Iterator<Item = acop::Result<Vec<Value>>> + 'a {
+        self.payload_batches_with(
+            entry,
+            source_epoch,
+            scope_ref,
+            fallback_observed_at,
+            stats,
+            ReadBounds {
+                start,
+                max_line_bytes: MAX_LINE_BYTES,
+            },
+        )
+    }
+
+    /// The one streaming implementation; `max_line_bytes` is explicit so a
+    /// test can drive the oversized-line branch without writing an 8 MiB
+    /// record.
+    fn payload_batches_with(
+        &'a self,
+        entry: &'a SessionEntry,
+        source_epoch: &'a str,
+        scope_ref: &'a str,
+        fallback_observed_at: &'a str,
+        stats: &'a std::cell::Cell<ReadStats>,
+        bounds: ReadBounds<'a>,
+    ) -> impl Iterator<Item = acop::Result<Vec<Value>>> + 'a {
+        let max_line_bytes = bounds.max_line_bytes;
         let mut state = if entry.session.key.is_some() {
             match self.collect_decoded(entry, source_epoch, scope_ref, fallback_observed_at) {
                 Ok(collected) => {
@@ -232,14 +379,22 @@ impl<'a> TranscriptSource<'a> {
                 Err(error) => BatchState::Failed(Some(error)),
             }
         } else {
-            match std::fs::File::open(&entry.session.path) {
-                Ok(file) => BatchState::Lines {
-                    reader: std::io::BufReader::new(file),
-                    bytes: 0,
-                    line_no: 0,
-                    delimiter_pending: false,
-                    pending: Vec::new(),
-                },
+            match open_at(&entry.session.path, bounds.start) {
+                Ok(opened) => {
+                    if opened.rescanned {
+                        let mut current = stats.get();
+                        current.rescanned = true;
+                        stats.set(current);
+                    }
+                    BatchState::Lines {
+                        reader: std::io::BufReader::new(opened.file),
+                        bytes: 0,
+                        line_no: opened.line_ordinal,
+                        line_base: opened.line_ordinal,
+                        hasher: opened.hasher,
+                        pending: Vec::new(),
+                    }
+                }
                 Err(error) => BatchState::Failed(Some(acop::Error::io(&entry.session.path)(error))),
             }
         };
@@ -262,83 +417,50 @@ impl<'a> TranscriptSource<'a> {
                         reader,
                         bytes,
                         line_no,
-                        delimiter_pending,
+                        line_base,
+                        hasher,
                         pending,
                     } => {
-                        let remaining = byte_ceiling.saturating_sub(*bytes);
-                        if remaining == 0 {
-                            // A record projected at the exact boundary
-                            // left its `\n` delimiter unconsumed: swallow
-                            // it before judging — only real bytes behind
-                            // the budget mean the read stopped early.
-                            if *delimiter_pending {
-                                *delimiter_pending = false;
-                                match reader.fill_buf() {
-                                    Ok(available) if available.first() == Some(&b'\n') => {
-                                        reader.consume(1);
-                                    }
-                                    Ok(_) => {}
-                                    Err(error) => {
-                                        return Some(Err(acop::Error::io(&entry.session.path)(
-                                            error,
-                                        )));
-                                    }
-                                }
-                            }
-                            match reader.fill_buf() {
-                                Ok(available) => {
-                                    if !available.is_empty() {
-                                        let mut current = stats.get();
-                                        current.truncated = true;
-                                        stats.set(current);
-                                    }
-                                    return flush(pending);
-                                }
-                                Err(error) => {
-                                    return Some(Err(acop::Error::io(&entry.session.path)(error)));
-                                }
-                            }
-                        }
                         let mut raw = Vec::new();
-                        let read = match std::io::Read::take(&mut *reader, remaining)
-                            .read_until(b'\n', &mut raw)
-                        {
+                        // One byte over the guard: reaching it means the line
+                        // is oversized even if its delimiter is the next byte.
+                        let guard = u64::try_from(max_line_bytes)
+                            .unwrap_or(u64::MAX)
+                            .saturating_add(1);
+                        let read = match (&mut *reader).take(guard).read_until(b'\n', &mut raw) {
                             Ok(read) => read,
                             Err(error) => {
                                 return Some(Err(acop::Error::io(&entry.session.path)(error)));
                             }
                         };
-                        *bytes += read as u64;
                         if read == 0 {
+                            let mut current = stats.get();
+                            current.bytes_read = *bytes;
+                            current.lines_read = line_no.saturating_sub(*line_base);
+                            current.prefix_digest = digest_of(hasher);
+                            stats.set(current);
                             return flush(pending);
                         }
-                        if raw.last() != Some(&b'\n') && read as u64 == remaining {
-                            // The budget ended exactly on a record: peek
-                            // for the byte behind it. A newline means the
-                            // record text is complete and only its
-                            // delimiter sits outside the budget — project
-                            // it and let the next loop's empty budget
-                            // mark the prefix. Anything else means the
-                            // budget cut mid-record: a partial record
-                            // settles nothing.
-                            match reader.fill_buf() {
-                                Ok(available) if available.first() == Some(&b'\n') => {
-                                    *delimiter_pending = true;
-                                }
-                                Ok(available) if !available.is_empty() => {
-                                    let mut current = stats.get();
-                                    current.truncated = true;
-                                    stats.set(current);
-                                    return flush(pending);
-                                }
-                                Ok(_) => {}
+                        *bytes += read as u64;
+                        *line_no += 1;
+                        hasher.update(&raw);
+                        let oversized = raw.len() > max_line_bytes
+                            || (raw.last() != Some(&b'\n') && !at_eof(reader));
+                        if oversized {
+                            match drain_line(reader, bytes, hasher) {
+                                Ok(()) => {}
                                 Err(error) => {
                                     return Some(Err(acop::Error::io(&entry.session.path)(error)));
                                 }
                             }
+                            let mut current = stats.get();
+                            current.oversized_lines += 1;
+                            current.bytes_read = *bytes;
+                            current.lines_read = line_no.saturating_sub(*line_base);
+                            stats.set(current);
+                            continue;
                         }
-                        let ordinal = *line_no;
-                        *line_no += 1;
+                        let ordinal = (*line_no - 1) as usize;
                         let line = String::from_utf8_lossy(&raw);
                         match self.project_line(
                             session_id,
@@ -350,6 +472,10 @@ impl<'a> TranscriptSource<'a> {
                         ) {
                             LineProjection::Payload(payload) => {
                                 pending.push(payload);
+                                let mut current = stats.get();
+                                current.bytes_read = *bytes;
+                                current.lines_read = line_no.saturating_sub(*line_base);
+                                stats.set(current);
                                 if pending.len() >= MAX_BATCH_OBSERVATIONS {
                                     return Some(Ok(std::mem::take(pending)));
                                 }
@@ -357,9 +483,16 @@ impl<'a> TranscriptSource<'a> {
                             LineProjection::Malformed => {
                                 let mut current = stats.get();
                                 current.skipped_lines += 1;
+                                current.bytes_read = *bytes;
+                                current.lines_read = line_no.saturating_sub(*line_base);
                                 stats.set(current);
                             }
-                            LineProjection::Empty | LineProjection::NoCounters => {}
+                            LineProjection::Empty | LineProjection::NoCounters => {
+                                let mut current = stats.get();
+                                current.bytes_read = *bytes;
+                                current.lines_read = line_no.saturating_sub(*line_base);
+                                stats.set(current);
+                            }
                         }
                     }
                 }
@@ -445,11 +578,13 @@ impl<'a> TranscriptSource<'a> {
         Ok(Collected {
             payloads,
             skipped_lines: decoded.skipped.len(),
-            truncated: false,
+            oversized_lines: 0,
+            rescanned: false,
+            checkpoint: ReadCheckpoint::default(),
         })
     }
 
-    /// The line-level projection [`collect`] applies, exposed for callers
+    /// The line-level projection [`Self::collect`] applies, exposed for callers
     /// holding session text already. `lines` must supply *every* store
     /// line in file order — including empty and undecodable ones — since
     /// each line's own position is the settled observation identity; a
@@ -482,7 +617,9 @@ impl<'a> TranscriptSource<'a> {
         Collected {
             payloads,
             skipped_lines,
-            truncated: false,
+            oversized_lines: 0,
+            rescanned: false,
+            checkpoint: ReadCheckpoint::default(),
         }
     }
 
@@ -529,6 +666,121 @@ impl<'a> TranscriptSource<'a> {
     }
 }
 
+/// One file opened at its resume position.
+struct OpenedFile {
+    file: std::fs::File,
+    /// The next store-line ordinal the read will assign.
+    line_ordinal: u64,
+    /// SHA-256 seeded with every byte before the resume offset, ready to
+    /// absorb the appended tail. Empty at byte zero.
+    hasher: Sha256,
+    rescanned: bool,
+}
+
+/// Open `path` and seek to `start` when its whole prefix still matches.
+///
+/// A missing start or a shorter file restarts at zero. Otherwise the read
+/// re-hashes every byte before the offset and compares the digest: a window
+/// near the offset would miss a same-length edit elsewhere in a large
+/// session, so the checkpoint digest covers the complete consumed prefix.
+/// The verification pass seeds the hasher the appended tail continues into,
+/// and costs one sequential read — no record parsing, no payload replay.
+fn open_at(path: &Path, start: Option<&ReadCheckpoint>) -> std::io::Result<OpenedFile> {
+    let mut file = std::fs::File::open(path)?;
+    let Some(start) = start.filter(|start| start.byte_offset > 0) else {
+        return Ok(OpenedFile {
+            file,
+            line_ordinal: 0,
+            hasher: Sha256::new(),
+            rescanned: false,
+        });
+    };
+    let length = file.metadata()?.len();
+    if length < start.byte_offset {
+        return Ok(OpenedFile {
+            file,
+            line_ordinal: 0,
+            hasher: Sha256::new(),
+            rescanned: true,
+        });
+    }
+    let mut hasher = Sha256::new();
+    let mut remaining = start.byte_offset;
+    let buffer_bytes = (start.byte_offset.min(CHECKPOINT_HASH_BYTES as u64) as usize).max(1);
+    let mut buffer = vec![0u8; buffer_bytes];
+    while remaining > 0 {
+        let want = remaining.min(buffer.len() as u64) as usize;
+        let read = file.read(&mut buffer[..want])?;
+        if read == 0 {
+            // The file shrank between the metadata check and the read.
+            file.seek(SeekFrom::Start(0))?;
+            return Ok(OpenedFile {
+                file,
+                line_ordinal: 0,
+                hasher: Sha256::new(),
+                rescanned: true,
+            });
+        }
+        hasher.update(&buffer[..read]);
+        remaining -= read as u64;
+    }
+    if digest_of(&hasher) != start.prefix_digest {
+        file.seek(SeekFrom::Start(0))?;
+        return Ok(OpenedFile {
+            file,
+            line_ordinal: 0,
+            hasher: Sha256::new(),
+            rescanned: true,
+        });
+    }
+    file.seek(SeekFrom::Start(start.byte_offset))?;
+    Ok(OpenedFile {
+        file,
+        line_ordinal: start.line_ordinal,
+        hasher,
+        rescanned: false,
+    })
+}
+
+/// The digest the hasher carries so far, without consuming it.
+fn digest_of(hasher: &Sha256) -> [u8; 32] {
+    let digest = hasher.clone().finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+/// Whether the buffered reader has no more bytes right now.
+fn at_eof(reader: &mut std::io::BufReader<std::fs::File>) -> bool {
+    reader.fill_buf().map(<[u8]>::is_empty).unwrap_or(false)
+}
+
+/// Consume the rest of an oversized line, feeding every byte to the
+/// checkpoint digest. Returns an io error from the underlying reader.
+fn drain_line(
+    reader: &mut std::io::BufReader<std::fs::File>,
+    bytes: &mut u64,
+    hasher: &mut Sha256,
+) -> std::io::Result<()> {
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok(());
+        }
+        let newline = available.iter().position(|byte| *byte == b'\n');
+        let consumed = match newline {
+            Some(index) => index + 1,
+            None => available.len(),
+        };
+        hasher.update(&available[..consumed]);
+        reader.consume(consumed);
+        *bytes += consumed as u64;
+        if newline.is_some() {
+            return Ok(());
+        }
+    }
+}
+
 /// A bounded, deterministic observation id: the session's own id plus the
 /// record's position inside it. The `#L` marker versions the id scheme —
 /// any earlier shape (`#<ordinal>` without a scheme marker) is legacy:
@@ -548,6 +800,7 @@ fn observation_id(session_id: &str, line_index: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write as _;
     use token_usage_detector::usage::UsageObservation;
 
     const SPEC: TranscriptUsage = TranscriptUsage {
@@ -850,33 +1103,26 @@ mod tests {
     }
 
     #[test]
-    fn reads_stop_at_the_byte_ceiling_and_mark_the_prefix_partial() {
-        let dir = std::env::temp_dir()
-            .join(format!("acop-usage-src-{}", std::process::id()))
-            .join("ceiling");
-        std::fs::create_dir_all(&dir).unwrap();
-        let line = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":2,\"output_tokens\":1}}}}\n";
-        let path = dir.join("session.jsonl");
-        std::fs::write(&path, line.repeat(20)).unwrap();
-        let entry = SessionEntry {
-            session: acop::codec::SessionRef {
-                id: "session-ceiling".to_owned(),
-                path,
-                key: None,
-                parent: None,
-            },
-            kind: "synthetic-session-store",
-        };
-        let source = source();
+    fn an_oversized_line_is_refused_and_the_healthy_tail_still_settles() {
+        let usage = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":2,\"output_tokens\":1}}}}\n";
+        let huge = format!("{}\n", "x".repeat(usage.len() * 4));
+        let (dir, entry) = write_session(
+            &[usage, &huge, usage],
+            "oversized.jsonl",
+            "synthetic-session-store",
+        );
         let stats = std::cell::Cell::new(ReadStats::default());
-        let payloads: Vec<Value> = source
-            .payload_batches_up_to(
+        let payloads: Vec<Value> = source()
+            .payload_batches_with(
                 &entry,
                 "epoch",
                 "scope",
                 "2026-11-02T00:00:00Z",
                 &stats,
-                line.len() as u64 * 3,
+                ReadBounds {
+                    start: None,
+                    max_line_bytes: usage.len() * 2,
+                },
             )
             .collect::<acop::Result<Vec<_>>>()
             .unwrap()
@@ -884,8 +1130,127 @@ mod tests {
             .flatten()
             .collect();
         let stats = stats.get();
-        assert!(stats.truncated);
-        assert!(!payloads.is_empty() && payloads.len() < 20);
+        assert_eq!(stats.oversized_lines, 1, "the pathological line is refused");
+        assert_eq!(payloads.len(), 2, "the healthy tail still settles");
+        assert_eq!(
+            stats.lines_read, 3,
+            "the refused line is consumed, not a stop"
+        );
+        assert!(!stats.rescanned);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_resumed_read_seeks_past_the_settled_prefix() {
+        let first = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":1}}}}\n";
+        let second = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":2}}}}\n";
+        let third = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":3}}}}\n";
+        let (dir, entry) =
+            write_session(&[first, second], "resume.jsonl", "synthetic-session-store");
+        let source = source();
+        let collected = source
+            .collect(&entry, "epoch", "scope", "2026-11-02T00:00:00Z")
+            .expect("first read");
+        assert_eq!(collected.payloads.len(), 2);
+        assert_eq!(collected.checkpoint.line_ordinal, 2);
+        assert!(collected.checkpoint.byte_offset > 0);
+
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&entry.session.path)
+            .unwrap()
+            .write_all(third.as_bytes())
+            .unwrap();
+        let resumed = source
+            .collect_from(
+                &entry,
+                "epoch",
+                "scope",
+                "2026-11-02T00:00:00Z",
+                Some(&collected.checkpoint),
+            )
+            .expect("resumed read");
+        assert!(!resumed.rescanned, "an append leaves the prefix intact");
+        assert_eq!(resumed.payloads.len(), 1, "only the tail is re-read");
+        assert_eq!(resumed.payloads[0]["observationId"], "parity#L2");
+        assert_eq!(resumed.checkpoint.line_ordinal, 3);
+        assert_eq!(
+            resumed.checkpoint.byte_offset,
+            collected.checkpoint.byte_offset + third.len() as u64
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_changed_prefix_reports_a_rescan_from_the_start() {
+        let first = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":1}}}}\n";
+        let second = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":2}}}}\n";
+        let third = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":3}}}}\n";
+        // The padding makes the settled prefix far larger than any window a
+        // sampled check would look at, so an edit at byte zero is only seen
+        // by hashing the whole consumed prefix.
+        let padding = format!("{}\n", " ".repeat(8192));
+        let (dir, entry) = write_session(
+            &[&padding, first, second],
+            "rewritten.jsonl",
+            "synthetic-session-store",
+        );
+        let source = source();
+        let collected = source
+            .collect(&entry, "epoch", "scope", "2026-11-02T00:00:00Z")
+            .expect("first read");
+        assert_eq!(collected.payloads.len(), 2);
+        assert!(
+            collected.checkpoint.byte_offset > 8192,
+            "the fixture must exceed the old 4 KiB window"
+        );
+        // Same length, different content, and outside the final window: a
+        // byte-count or sampled check misses it, the full prefix digest does
+        // not. A record is appended too, so the rescan must replay the
+        // prefix and settle the tail in one read.
+        let mut rewritten = padding.as_bytes().to_vec();
+        rewritten[..128].fill(b'x');
+        rewritten.extend_from_slice(first.as_bytes());
+        rewritten.extend_from_slice(second.as_bytes());
+        rewritten.extend_from_slice(third.as_bytes());
+        assert_eq!(
+            rewritten.len() as u64,
+            collected.checkpoint.byte_offset + third.len() as u64
+        );
+        std::fs::write(&entry.session.path, rewritten).unwrap();
+        let rescanned = source
+            .collect_from(
+                &entry,
+                "epoch",
+                "scope",
+                "2026-11-02T00:00:00Z",
+                Some(&collected.checkpoint),
+            )
+            .expect("rescan");
+        assert!(rescanned.rescanned, "a rewritten prefix is a rescan");
+        assert_eq!(
+            rescanned.payloads.len(),
+            3,
+            "the edited prefix is replayed and the appended tail settles"
+        );
+        assert_eq!(
+            rescanned.skipped_lines, 1,
+            "the rewritten padding line is now malformed"
+        );
+        assert_eq!(rescanned.payloads[0]["observationId"], "parity#L1");
+        assert_eq!(rescanned.checkpoint.line_ordinal, 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_last_line_without_a_newline_is_complete() {
+        let usage = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":4}}}}";
+        let (dir, entry) = write_session(&[usage], "unterminated.jsonl", "synthetic-session-store");
+        let collected = source()
+            .collect(&entry, "epoch", "scope", "2026-11-02T00:00:00Z")
+            .expect("read");
+        assert_eq!(collected.payloads.len(), 1);
+        assert_eq!(collected.oversized_lines, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -944,13 +1309,16 @@ mod tests {
             .collect();
         let stats = std::cell::Cell::new(ReadStats::default());
         let streamed: Vec<String> = codex
-            .payload_batches_up_to(
+            .payload_batches_with(
                 &entry,
                 "epoch",
                 "scope",
                 "2026-11-02T00:00:00Z",
                 &stats,
-                u64::MAX,
+                ReadBounds {
+                    start: None,
+                    max_line_bytes: usize::MAX,
+                },
             )
             .collect::<acop::Result<Vec<_>>>()
             .unwrap()
@@ -960,92 +1328,7 @@ mod tests {
             .collect();
         assert_eq!(streamed, expected);
         assert_eq!(streamed, vec!["parity#L1", "parity#L3"]);
-        assert!(!stats.get().truncated);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_record_filling_the_budget_with_newline_behind_still_settles() {
-        // The JSON text ends exactly at the ceiling and only its `\n`
-        // delimiter sits outside it — the record is complete and projects.
-        let usage = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":2}}}}\n";
-        let (dir, entry) = write_session(
-            &[usage, usage, usage],
-            "exact.jsonl",
-            "synthetic-session-store",
-        );
-        let stats = std::cell::Cell::new(ReadStats::default());
-        let payloads: Vec<Value> = source()
-            .payload_batches_up_to(
-                &entry,
-                "epoch",
-                "scope",
-                "2026-11-02T00:00:00Z",
-                &stats,
-                usage.len() as u64 - 1, // budget ends on the record's last byte
-            )
-            .collect::<acop::Result<Vec<_>>>()
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect();
-        assert_eq!(payloads.len(), 1);
-        assert!(stats.get().truncated, "further bytes sit behind the line");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_file_ending_exactly_at_the_budget_is_not_truncated() {
-        let usage = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":3}}}}\n";
-        let two = [usage, usage];
-        let (dir, entry) = write_session(&two, "ends.jsonl", "synthetic-session-store");
-        let stats = std::cell::Cell::new(ReadStats::default());
-        let payloads: Vec<Value> = source()
-            .payload_batches_up_to(
-                &entry,
-                "epoch",
-                "scope",
-                "2026-11-02T00:00:00Z",
-                &stats,
-                usage.len() as u64 * 2,
-            )
-            .collect::<acop::Result<Vec<_>>>()
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect();
-        assert_eq!(payloads.len(), 2);
-        assert!(!stats.get().truncated);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_single_record_ending_on_the_budget_is_complete_not_truncated() {
-        // The file's one record fills the budget and only its `\n`
-        // delimiter sits behind it: every record settles and the prefix
-        // is not partial.
-        let usage = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":4}}}}\n";
-        let (dir, entry) = write_session(&[usage], "one.jsonl", "synthetic-session-store");
-        let stats = std::cell::Cell::new(ReadStats::default());
-        let payloads: Vec<Value> = source()
-            .payload_batches_up_to(
-                &entry,
-                "epoch",
-                "scope",
-                "2026-11-02T00:00:00Z",
-                &stats,
-                usage.len() as u64 - 1,
-            )
-            .collect::<acop::Result<Vec<_>>>()
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect();
-        assert_eq!(payloads.len(), 1);
-        assert!(
-            !stats.get().truncated,
-            "only the trailing delimiter was unread"
-        );
+        assert_eq!(stats.get().oversized_lines, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
