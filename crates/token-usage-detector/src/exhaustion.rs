@@ -156,12 +156,13 @@ impl DepletionWindow {
     }
 
     fn validate(&self) -> Result<(), UsageFailure> {
-        if let Self::Custom(label) = self
-            && (label.is_empty() || !is_namespaced(label))
-        {
-            return Err(
-                crate::failure::refusal("exhaustion_signal_invalid", STAGE).with_field("window")
-            );
+        // Nested rather than a let-chain: the crate declares rust-version
+        // 1.85 and the MSRV job builds it on that floor.
+        if let Self::Custom(label) = self {
+            if label.is_empty() || !is_namespaced(label) {
+                return Err(crate::failure::refusal("exhaustion_signal_invalid", STAGE)
+                    .with_field("window"));
+            }
         }
         Ok(())
     }
@@ -347,12 +348,13 @@ impl ExhaustionSignal {
 }
 
 fn validate_resets_at(resets_at: Option<&str>) -> Result<(), UsageFailure> {
-    if let Some(resets_at) = resets_at
-        && (resets_at.is_empty() || resets_at.len() > MAX_RESET_BYTES)
-    {
-        return Err(
-            crate::failure::refusal("exhaustion_signal_invalid", STAGE).with_field("resetsAt")
-        );
+    // Nested rather than a let-chain: see `DepletionWindow::validate`.
+    if let Some(resets_at) = resets_at {
+        if resets_at.is_empty() || resets_at.len() > MAX_RESET_BYTES {
+            return Err(
+                crate::failure::refusal("exhaustion_signal_invalid", STAGE).with_field("resetsAt")
+            );
+        }
     }
     Ok(())
 }

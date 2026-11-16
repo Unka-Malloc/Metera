@@ -56,11 +56,11 @@ pub const MAX_FACT_PAGE: usize = 500;
 /// projection outlives the store it reads. The journal is a bounded
 /// current-state record, not an append history: every row — live event,
 /// fact or cursor — is purged at the horizon, and a retraction tombstone
-/// only outlives it by the [`MAX_OBSERVED_AHEAD_MS`] skew grace, the
+/// only outlives it by the `MAX_OBSERVED_AHEAD_MS` skew grace, the
 /// longest its withdrawn observation can stay admissible. Reads
 /// apply the same bound at query time, so nothing past the horizon is
 /// ever served; physical deletion runs at open and on the first read or
-/// write entry after [`SWEEP_INTERVAL_MS`] elapses — the longest a row can
+/// write entry after `SWEEP_INTERVAL_MS` elapses — the longest a row can
 /// linger on disk in a journal that is used at all is one sweep interval
 /// past its expiry. A journal no one calls performs no I/O and serves
 /// nothing until it is used again. Dedup semantics — revision order,
@@ -477,7 +477,14 @@ const USAGE_JOURNAL_INIT: &str = "CREATE TABLE IF NOT EXISTS usage_source_events
              PRIMARY KEY(source_ref,source_epoch)
            );
            CREATE INDEX IF NOT EXISTS usage_source_cursors_retention
-             ON usage_source_cursors(updated_at_ms);";
+             ON usage_source_cursors(updated_at_ms);
+           -- Durable one-shot markers: a completed id-scheme cutover is
+           -- recorded here so the next collection skips the row-wide DELETE
+           -- instead of visiting the whole source range once per session.
+           CREATE TABLE IF NOT EXISTS usage_source_metadata (
+             key TEXT PRIMARY KEY,
+             value TEXT NOT NULL
+           );";
 
 /// The base usage journal, in the kernel's ledger store.
 pub struct UsageJournal {
@@ -583,6 +590,34 @@ impl UsageJournal {
         admission: &SourceAdmission,
         batches: impl IntoIterator<Item = LedgerResult<PublishBatch>>,
     ) -> LedgerResult<IngestReport> {
+        self.publish_all_with(admission, batches, &|_, _| None)
+    }
+
+    /// Settle a batch sequence at the same commit cadence as
+    /// [`Self::publish_all`], naming for every payload the host-issued logical
+    /// measurement it reports.
+    ///
+    /// The correlation is the host's fact, never the payload's: a second
+    /// transport forwarding one call supplies the same reference and the
+    /// journal settles both reports into one fact instead of two. A
+    /// payload whose reference is invalid refuses itself exactly like any
+    /// other binding refusal, and the index in [`IngestReport::refused`]
+    /// stays the flattened delivery position.
+    pub fn publish_all_measured(
+        &mut self,
+        admission: &SourceAdmission,
+        batches: impl IntoIterator<Item = LedgerResult<PublishBatch>>,
+        measurement_of: impl Fn(usize, &Value) -> Option<String>,
+    ) -> LedgerResult<IngestReport> {
+        self.publish_all_with(admission, batches, &measurement_of)
+    }
+
+    fn publish_all_with(
+        &mut self,
+        admission: &SourceAdmission,
+        batches: impl IntoIterator<Item = LedgerResult<PublishBatch>>,
+        measurement_of: &dyn Fn(usize, &Value) -> Option<String>,
+    ) -> LedgerResult<IngestReport> {
         let mut merged = IngestReport {
             source_ref: admission.binding.source_ref.clone(),
             accepted: 0,
@@ -593,11 +628,13 @@ impl UsageJournal {
         let mut flat_index = 0usize;
         for batch in batches {
             let batch = batch?;
-            flat_index += batch.observations().len();
-            let report = UsageSourcePort::publish(self, admission, &batch)?;
+            let batch_len = batch.observations().len();
+            let batch_base = flat_index;
+            flat_index += batch_len;
+            let report = self.publish_bound(admission, &batch, measurement_of, batch_base)?;
             merged.accepted += report.accepted;
             for mut refusal in report.refused {
-                refusal.index += flat_index - batch.observations().len();
+                refusal.index += batch_base;
                 merged.refused.push(refusal);
             }
             let spare = MAX_BATCH_OBSERVATIONS.saturating_sub(merged.events.len());
@@ -605,6 +642,79 @@ impl UsageJournal {
             merged.cursor = report.cursor;
         }
         Ok(merged)
+    }
+
+    /// Settle one bounded batch, naming each payload's host-issued logical
+    /// measurement when the caller knows one.
+    pub fn publish_measured(
+        &mut self,
+        admission: &SourceAdmission,
+        batch: &PublishBatch,
+        measurement_of: impl Fn(usize, &Value) -> Option<String>,
+    ) -> LedgerResult<IngestReport> {
+        self.publish_bound(admission, batch, &measurement_of, 0)
+    }
+
+    /// The one binding-and-settlement path every push shares: `index_base`
+    /// keeps the refusal positions the delivery's own, whether the batch
+    /// arrived alone or inside a stream.
+    fn publish_bound(
+        &mut self,
+        admission: &SourceAdmission,
+        batch: &PublishBatch,
+        measurement_of: &dyn Fn(usize, &Value) -> Option<String>,
+        index_base: usize,
+    ) -> LedgerResult<IngestReport> {
+        self.maybe_sweep_retention()?;
+        // Bind each payload under its own batch position: the refused index a
+        // producer reads back must point at its record, not at a slot in a
+        // filtered list.
+        let mut bound_items = Vec::with_capacity(batch.observations().len());
+        let mut refused = Vec::new();
+        for (index, value) in batch.observations().iter().enumerate() {
+            let measurement = measurement_of(index_base + index, value);
+            match admission
+                .binding
+                .bind_value(value.clone(), measurement.as_deref())
+            {
+                Ok(bound) => bound_items.push((index, bound)),
+                Err(failure) => refused.push(BatchRefusal { index, failure }),
+            }
+        }
+        let transaction = self
+            .ledger
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| LedgerError::storage())?;
+        let mut events = Vec::with_capacity(bound_items.len());
+        let accepted_count = bound_items.len();
+        for (index, bound) in &bound_items {
+            match settle_event(&transaction, admission, bound) {
+                Ok(settlement) => events.push(settlement),
+                // A settlement refusal isolates to its own observation: the
+                // neighbours the batch carried still commit. A storage failure
+                // is different — nothing commits over a broken store.
+                Err(error) if error.retryable => return Err(error),
+                Err(error) => refused.push(BatchRefusal {
+                    index: *index,
+                    failure: failure_from(error),
+                }),
+            }
+        }
+        let cursor = stored_cursor(
+            &transaction,
+            &admission.binding.source_ref,
+            &admission.binding.source_epoch,
+        )?
+        .map(|stored| stored.cursor);
+        transaction.commit().map_err(|_| LedgerError::storage())?;
+        Ok(IngestReport {
+            source_ref: admission.binding.source_ref.clone(),
+            accepted: accepted_count,
+            refused,
+            events,
+            cursor,
+        })
     }
 
     /// Retire one source's unversioned observation ids in a single
@@ -618,6 +728,15 @@ impl UsageJournal {
     /// go together — an event row kept without its facts would still
     /// refuse the versioned replay as `usage_journal_event_conflict`.
     /// Returns the rows removed, for the collector's report.
+    ///
+    /// The cutover is durable, not just idempotent: the first completed
+    /// run records a metadata marker for `(source_glob, scope_ref)` and
+    /// every later call returns from a single marker read without issuing
+    /// the row-wide DELETE or opening a write transaction. A collection
+    /// that walks N sessions therefore pays the one-time delete once per
+    /// journal instead of once per session — the old shape visited the
+    /// whole source range on every session and grew with the retained
+    /// store.
     pub fn retire_transcript_ids(
         &mut self,
         source_glob: &str,
@@ -625,11 +744,32 @@ impl UsageJournal {
     ) -> LedgerResult<u64> {
         const LEGACY: &str = "instr(observation_id,'#')>0
                    AND trim(substr(observation_id,instr(observation_id,'#')+1),'0123456789')=''";
+        let marker = format!("retire_transcript_ids:{source_glob}:{scope_ref}");
+        // The common path after the first collection is one primary-key read:
+        // check the durable marker before opening the write transaction, so a
+        // session loop does not take the writer lock at all once the cutover
+        // is recorded. The in-transaction re-check below keeps the first
+        // delete idempotent if two callers race the check.
+        if self.metadata(&marker)?.is_some() {
+            return Ok(0);
+        }
         let transaction = self
             .ledger
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| LedgerError::storage())?;
+        let cutover_done = transaction
+            .query_row(
+                "SELECT 1 FROM usage_source_metadata WHERE key=?1",
+                params![marker],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(|_| LedgerError::storage())?
+            .is_some();
+        if cutover_done {
+            return Ok(0);
+        }
         let mut removed = 0u64;
         for table in ["usage_source_facts", "usage_source_events"] {
             removed += transaction
@@ -642,8 +782,44 @@ impl UsageJournal {
                 )
                 .map_err(|_| LedgerError::storage())? as u64;
         }
+        transaction
+            .execute(
+                "INSERT INTO usage_source_metadata (key, value) VALUES (?1, ?2)",
+                params![marker, "1"],
+            )
+            .map_err(|_| LedgerError::storage())?;
         transaction.commit().map_err(|_| LedgerError::storage())?;
         Ok(removed)
+    }
+
+    /// Read one durable metadata value, if it was written.
+    ///
+    /// Metadata is the journal's small, unbounded-by-facts side table: an
+    /// id-scheme cutover marker or a transcript read checkpoint. It is not a
+    /// fact and never appears in a projection.
+    pub fn metadata(&self, key: &str) -> LedgerResult<Option<String>> {
+        self.ledger
+            .connection
+            .query_row(
+                "SELECT value FROM usage_source_metadata WHERE key=?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| LedgerError::storage())
+    }
+
+    /// Write one durable metadata value, replacing an earlier one.
+    pub fn set_metadata(&mut self, key: &str, value: &str) -> LedgerResult<()> {
+        self.ledger
+            .connection
+            .execute(
+                "INSERT INTO usage_source_metadata (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                params![key, value],
+            )
+            .map_err(|_| LedgerError::storage())?;
+        Ok(())
     }
 
     /// The newest written and oldest served fact instants — two index
@@ -726,52 +902,7 @@ impl UsageSourcePort for UsageJournal {
         admission: &SourceAdmission,
         batch: &PublishBatch,
     ) -> LedgerResult<IngestReport> {
-        self.maybe_sweep_retention()?;
-        // Bind each payload under its own batch position: the refused index a
-        // producer reads back must point at its record, not at a slot in a
-        // filtered list.
-        let mut bound_items = Vec::with_capacity(batch.observations().len());
-        let mut refused = Vec::new();
-        for (index, value) in batch.observations().iter().enumerate() {
-            match admission.binding.bind_value(value.clone(), None) {
-                Ok(bound) => bound_items.push((index, bound)),
-                Err(failure) => refused.push(BatchRefusal { index, failure }),
-            }
-        }
-        let transaction = self
-            .ledger
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|_| LedgerError::storage())?;
-        let mut events = Vec::with_capacity(bound_items.len());
-        let accepted_count = bound_items.len();
-        for (index, bound) in &bound_items {
-            match settle_event(&transaction, admission, bound) {
-                Ok(settlement) => events.push(settlement),
-                // A settlement refusal isolates to its own observation: the
-                // neighbours the batch carried still commit. A storage failure
-                // is different — nothing commits over a broken store.
-                Err(error) if error.retryable => return Err(error),
-                Err(error) => refused.push(BatchRefusal {
-                    index: *index,
-                    failure: failure_from(error),
-                }),
-            }
-        }
-        let cursor = stored_cursor(
-            &transaction,
-            &admission.binding.source_ref,
-            &admission.binding.source_epoch,
-        )?
-        .map(|stored| stored.cursor);
-        transaction.commit().map_err(|_| LedgerError::storage())?;
-        Ok(IngestReport {
-            source_ref: admission.binding.source_ref.clone(),
-            accepted: accepted_count,
-            refused,
-            events,
-            cursor,
-        })
+        self.publish_bound(admission, batch, &|_, _| None, 0)
     }
 
     fn admit_observation(
@@ -2013,6 +2144,57 @@ mod tests {
             )
             .expect("count");
         assert_eq!(events, 0);
+        // The cutover is durable: a legacy identity that appears *after*
+        // the marker was written does not make the next collection pay the
+        // row-wide DELETE again. The marker, not "the delete found
+        // nothing", is what makes the fast path safe.
+        let binding = SourceBinding::new(
+            "source:acop-transcript#synthetic",
+            EXTENSION,
+            "instance-1",
+            1,
+            "epoch-1",
+            ["agent:transcripts"],
+        )
+        .expect("binding");
+        let admission = SourceAdmission::new(binding, SettlementEligibility::SettlementEligible);
+        let mut later_legacy = metric_upsert("s#9", 1, "1");
+        later_legacy.scope_ref = "agent:transcripts".to_owned();
+        journal
+            .publish(&admission, &batch(&[later_legacy]))
+            .expect("post-cutover settle");
+        assert_eq!(
+            journal
+                .retire_transcript_ids("source:acop-transcript#*", "agent:transcripts")
+                .expect("third retire"),
+            0,
+            "a recorded cutover skips the DELETE"
+        );
+        let post_cutover: i64 = journal
+            .ledger
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM usage_source_facts
+                  WHERE observation_id='s#9'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count");
+        assert_eq!(
+            post_cutover, 1,
+            "the marker, not row absence, gates the delete"
+        );
+        let marker: i64 = journal
+            .ledger
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM usage_source_metadata
+                  WHERE key LIKE 'retire_transcript_ids:%'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("marker count");
+        assert_eq!(marker, 1, "the cutover is recorded durably");
         let _ = std::fs::remove_dir_all(&root);
     }
 

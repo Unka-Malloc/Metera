@@ -36,12 +36,20 @@ transport's facts; the store's facts stop at the counter object.
   verifies every consumed byte before seeking there instead of reopening at
   byte zero — so a same-length edit anywhere in the settled region is
   detected, not only one near the offset. `agent-statistics` persists the
-  checkpoint per `(session, source_epoch)` in the journal metadata table
-  after a successful settle. A changed prefix is reported as `rescanned` and
-  replayed from the start rather than inventing an increment.
-- **One pathological line cannot cut off the tail.** A line above
-  `MAX_LINE_BYTES` is drained and counted in `oversized_lines`; the healthy
-  tail behind it still settles. There is no session-wide byte ceiling.
+  checkpoint per `(source_ref, session, source_epoch)` in the journal metadata
+  table after a successful settle, so two sources reading a session with the
+  same id and epoch never share a position. A changed prefix is reported as
+  `rescanned` and replayed from the start rather than inventing an increment.
+- **One pathological line cannot cut off the tail.** `MAX_LINE_BYTES` is the
+  default ceiling on a line's content bytes, excluding the trailing delimiter:
+  8 MiB. A deployment with a legitimate larger record raises it through
+  `TranscriptSourceConfig` (`TranscriptSource::of_with_config`), up to
+  `MAX_CONFIGURABLE_LINE_BYTES` (64 MiB); zero and values above that bound are
+  refused at construction, so an unbounded setting cannot reach the read loop.
+  Content of exactly the configured ceiling plus its `\n` settles; one byte
+  more is drained once and counted in `oversized_lines`; a complete line is
+  never drained. The healthy tail behind a refused line still settles. There is
+  no session-wide byte ceiling.
 - **The host may name the measurement.** A payload's observation id is
   its line position inside the store. When the same call also arrives
   from a gateway forward, the host binds both reports with one

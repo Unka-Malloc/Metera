@@ -76,10 +76,13 @@ fn counter_value(container: &Value, field: &str) -> Option<String> {
 ///
 /// Built from the codec's declared [`Codec::transcript_usage`]; a codec
 /// that declares no transcript counters yields `None` and the agent simply
-/// contributes no transcript observations.
+/// contributes no transcript observations. The read policy defaults to
+/// [`TranscriptSourceConfig::default`]; [`Self::of_with_config`] accepts an
+/// explicit line ceiling.
 pub struct TranscriptSource<'a> {
     codec: &'a dyn Codec,
     usage: TranscriptUsage,
+    config: TranscriptSourceConfig,
 }
 
 /// What one session file yielded: the payloads to publish, the store
@@ -88,8 +91,10 @@ pub struct TranscriptSource<'a> {
 pub struct Collected {
     pub payloads: Vec<Value>,
     pub skipped_lines: usize,
-    /// Lines refused because one exceeded [`MAX_LINE_BYTES`]. The line is
-    /// skipped, never allowed to cut the healthy tail off the session.
+    /// Lines refused because one exceeded the configured line ceiling
+    /// ([`MAX_LINE_BYTES`] unless a [`TranscriptSourceConfig`] raises it).
+    /// The line is skipped, never allowed to cut the healthy tail off the
+    /// session.
     pub oversized_lines: usize,
     /// The persisted prefix no longer matched the store, so the read
     /// restarted from the beginning and every payload was replayed.
@@ -98,10 +103,88 @@ pub struct Collected {
     pub checkpoint: ReadCheckpoint,
 }
 
-/// The largest single store line one read will allocate. A line past it is
-/// drained and refused — a pathological record cannot make a healthy
-/// session's tail unreachable or turn one read into unbounded memory.
+/// The default line ceiling: the largest single store line a read with
+/// [`TranscriptSourceConfig::default`] accepts, measured as content bytes
+/// excluding the trailing `\n`. A line past it is drained and refused — a
+/// pathological record cannot make a healthy session's tail unreachable or
+/// turn one read into unbounded memory. Content of exactly this many bytes
+/// plus its delimiter is at the limit and settles normally.
+///
+/// A deployment with a legitimate larger record raises the ceiling through
+/// [`TranscriptSourceConfig::new`], up to [`MAX_CONFIGURABLE_LINE_BYTES`].
 pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+
+/// The largest line ceiling a host may configure.
+///
+/// The bound exists so a configuration value cannot turn one read into
+/// unbounded memory: a store line is read into memory whole, and accepting an
+/// arbitrary ceiling would make the caller's own setting the denial-of-service
+/// surface. Sixty-four MiB is well above the largest legitimate transcript
+/// record observed and still a bounded allocation.
+pub const MAX_CONFIGURABLE_LINE_BYTES: usize = 64 * 1024 * 1024;
+
+/// Why a [`TranscriptSourceConfig`] line ceiling was refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TranscriptSourceConfigError {
+    /// A ceiling of zero refuses every non-empty line.
+    Zero,
+    /// A ceiling above [`MAX_CONFIGURABLE_LINE_BYTES`].
+    AboveCeiling,
+}
+
+impl std::fmt::Display for TranscriptSourceConfigError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Zero => {
+                formatter.write_str("the transcript line ceiling must be greater than zero")
+            }
+            Self::AboveCeiling => write!(
+                formatter,
+                "the transcript line ceiling must not exceed {MAX_CONFIGURABLE_LINE_BYTES} bytes"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TranscriptSourceConfigError {}
+
+/// The read policy a host applies to one source.
+///
+/// The default line ceiling is [`MAX_LINE_BYTES`] (8 MiB of content, excluding
+/// the `\n`). A deployment with a legitimate larger record can raise it, up to
+/// [`MAX_CONFIGURABLE_LINE_BYTES`]; the ceiling is validated at construction so
+/// a zero or unbounded value never reaches the read loop.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TranscriptSourceConfig {
+    max_line_bytes: usize,
+}
+
+impl Default for TranscriptSourceConfig {
+    fn default() -> Self {
+        Self {
+            max_line_bytes: MAX_LINE_BYTES,
+        }
+    }
+}
+
+impl TranscriptSourceConfig {
+    /// A policy with an explicit line ceiling, in content bytes excluding the
+    /// trailing delimiter.
+    pub fn new(max_line_bytes: usize) -> Result<Self, TranscriptSourceConfigError> {
+        if max_line_bytes == 0 {
+            return Err(TranscriptSourceConfigError::Zero);
+        }
+        if max_line_bytes > MAX_CONFIGURABLE_LINE_BYTES {
+            return Err(TranscriptSourceConfigError::AboveCeiling);
+        }
+        Ok(Self { max_line_bytes })
+    }
+
+    /// The configured ceiling in content bytes.
+    pub fn max_line_bytes(&self) -> usize {
+        self.max_line_bytes
+    }
+}
 
 /// The read buffer used to recompute the checkpoint's prefix digest. The
 /// digest covers every consumed byte, not a window, so an edit anywhere
@@ -159,7 +242,8 @@ pub struct ReadStats {
     /// Native lines that failed to decode — a store defect the caller
     /// must see, since swallowing it would read as "no usage".
     pub skipped_lines: usize,
-    /// Lines refused because one exceeded [`MAX_LINE_BYTES`].
+    /// Lines refused because one exceeded the configured line ceiling
+    /// ([`MAX_LINE_BYTES`] unless a [`TranscriptSourceConfig`] raises it).
     pub oversized_lines: usize,
     /// The resume checkpoint did not match the store: this read restarted
     /// from byte zero and its payloads are a rescan, not an increment.
@@ -234,9 +318,24 @@ enum LineProjection {
 }
 
 impl<'a> TranscriptSource<'a> {
-    /// The usage source a codec declares, when it declares one.
+    /// The usage source a codec declares, when it declares one, with the
+    /// default [`TranscriptSourceConfig`].
     pub fn of(codec: &'a dyn Codec) -> Option<Self> {
-        codec.transcript_usage().map(|usage| Self { codec, usage })
+        Self::of_with_config(codec, TranscriptSourceConfig::default())
+    }
+
+    /// The usage source a codec declares under an explicit read policy.
+    pub fn of_with_config(codec: &'a dyn Codec, config: TranscriptSourceConfig) -> Option<Self> {
+        codec.transcript_usage().map(|usage| Self {
+            codec,
+            usage,
+            config,
+        })
+    }
+
+    /// The read policy this source applies.
+    pub fn config(&self) -> TranscriptSourceConfig {
+        self.config
     }
 
     /// ACOP's session scan narrowed to the root the spec binds counters to.
@@ -300,13 +399,13 @@ impl<'a> TranscriptSource<'a> {
     /// Stream one session's payloads in publish-sized batches.
     ///
     /// A file-backed session is never materialized: it streams through a
-    /// buffered reader whose line allocation is bounded by
-    /// [`MAX_LINE_BYTES`], a pathological line is drained and refused rather
-    /// than cutting the rest of the session off, and each batch carries at
-    /// most `MAX_BATCH_OBSERVATIONS` payloads — peak memory is one batch
-    /// plus one bounded line. A container session is different:
-    /// `decode_session` materializes the canonical conversation by contract,
-    /// so its bound is the codec's own.
+    /// buffered reader whose line allocation is bounded by the source's
+    /// configured ceiling ([`MAX_LINE_BYTES`] by default), a pathological
+    /// line is drained and refused rather than cutting the rest of the
+    /// session off, and each batch carries at most `MAX_BATCH_OBSERVATIONS`
+    /// payloads — peak memory is one batch plus one bounded line. A container
+    /// session is different: `decode_session` materializes the canonical
+    /// conversation by contract, so its bound is the codec's own.
     pub fn payload_batches(
         &'a self,
         entry: &'a SessionEntry,
@@ -350,7 +449,7 @@ impl<'a> TranscriptSource<'a> {
             stats,
             ReadBounds {
                 start,
-                max_line_bytes: MAX_LINE_BYTES,
+                max_line_bytes: self.config.max_line_bytes,
             },
         )
     }
@@ -422,8 +521,9 @@ impl<'a> TranscriptSource<'a> {
                         pending,
                     } => {
                         let mut raw = Vec::new();
-                        // One byte over the guard: reaching it means the line
-                        // is oversized even if its delimiter is the next byte.
+                        // One byte over the content budget, so a line of exactly
+                        // `max_line_bytes` content plus its `\n` is read whole
+                        // and judged by its delimiter rather than truncated.
                         let guard = u64::try_from(max_line_bytes)
                             .unwrap_or(u64::MAX)
                             .saturating_add(1);
@@ -444,8 +544,12 @@ impl<'a> TranscriptSource<'a> {
                         *bytes += read as u64;
                         *line_no += 1;
                         hasher.update(&raw);
-                        let oversized = raw.len() > max_line_bytes
-                            || (raw.last() != Some(&b'\n') && !at_eof(reader));
+                        // The limit is content bytes excluding the delimiter:
+                        // exactly `max_line_bytes` content plus `\n` is at the
+                        // limit, not past it. A complete line is never drained;
+                        // doing so would swallow the next record and leave
+                        // `line_no` short, shifting every later observation id.
+                        let oversized = raw.len() > max_line_bytes && raw.last() != Some(&b'\n');
                         if oversized {
                             match drain_line(reader, bytes, hasher) {
                                 Ok(()) => {}
@@ -750,11 +854,6 @@ fn digest_of(hasher: &Sha256) -> [u8; 32] {
     out
 }
 
-/// Whether the buffered reader has no more bytes right now.
-fn at_eof(reader: &mut std::io::BufReader<std::fs::File>) -> bool {
-    reader.fill_buf().map(<[u8]>::is_empty).unwrap_or(false)
-}
-
 /// Consume the rest of an oversized line, feeding every byte to the
 /// checkpoint digest. Returns an io error from the underlying reader.
 fn drain_line(
@@ -818,6 +917,7 @@ mod tests {
         TranscriptSource {
             codec: &NeverCodec,
             usage: SPEC,
+            config: TranscriptSourceConfig::default(),
         }
     }
 
@@ -850,6 +950,9 @@ mod tests {
         }
         fn redact_line(&self, _line: &Value, _pattern: &str) -> Option<Value> {
             unreachable!("tests never redact")
+        }
+        fn transcript_usage(&self) -> Option<TranscriptUsage> {
+            Some(SPEC)
         }
     }
 
@@ -942,6 +1045,7 @@ mod tests {
         let collected = TranscriptSource {
             codec: &NeverCodec,
             usage: CODEX_SPEC,
+            config: TranscriptSourceConfig::default(),
         }
         .collect_lines(
             "rollout-1",
@@ -1072,6 +1176,7 @@ mod tests {
         let collected = TranscriptSource {
             codec: &ContainerCodec,
             usage: CODEX_SPEC,
+            config: TranscriptSourceConfig::default(),
         }
         .collect(&entry, "epoch-1", "scope-1", "2026-10-24T09:31:01Z")
         .expect("container collect");
@@ -1137,6 +1242,155 @@ mod tests {
             "the refused line is consumed, not a stop"
         );
         assert!(!stats.rescanned);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A usage record whose serialized line content is exactly `content_bytes`
+    /// long, delimiter excluded. The padding lives in a field the spec
+    /// ignores, so the record still projects to the same counters.
+    fn record_with_content_bytes(content_bytes: usize) -> String {
+        let head = "{\"pad\":\"";
+        let tail = "\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":2,\"output_tokens\":1}}}}";
+        let fixed = head.len() + tail.len();
+        assert!(
+            content_bytes >= fixed,
+            "record cannot shrink below its keys"
+        );
+        format!("{head}{}{tail}", "x".repeat(content_bytes - fixed))
+    }
+
+    #[test]
+    fn content_exactly_at_the_line_limit_is_not_oversized() {
+        let content = record_with_content_bytes(MAX_LINE_BYTES);
+        assert_eq!(content.len(), MAX_LINE_BYTES);
+        let line = format!("{content}\n");
+        let healthy = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":7}}}}\n";
+        let (dir, entry) = write_session(
+            &[line.as_str(), healthy],
+            "at-limit.jsonl",
+            "synthetic-session-store",
+        );
+        let collected = source()
+            .collect(&entry, "epoch", "scope", "2026-11-02T00:00:00Z")
+            .expect("a record at the limit settles");
+        assert_eq!(
+            collected.oversized_lines, 0,
+            "content at the documented limit, not counting the delimiter, is accepted"
+        );
+        assert_eq!(collected.skipped_lines, 0);
+        assert_eq!(
+            collected.payloads.len(),
+            2,
+            "the at-limit record and the healthy line behind it both settle"
+        );
+        assert_eq!(collected.payloads[0]["observationId"], "parity#L0");
+        assert_eq!(collected.payloads[1]["observationId"], "parity#L1");
+        assert_eq!(collected.checkpoint.line_ordinal, 2);
+        assert_eq!(
+            collected.checkpoint.byte_offset,
+            (line.len() + healthy.len()) as u64
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn content_one_byte_past_the_limit_is_refused_without_swallowing_the_tail() {
+        let content = record_with_content_bytes(MAX_LINE_BYTES + 1);
+        assert_eq!(content.len(), MAX_LINE_BYTES + 1);
+        let line = format!("{content}\n");
+        let healthy = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":7}}}}\n";
+        let (dir, entry) = write_session(
+            &[line.as_str(), healthy],
+            "past-limit.jsonl",
+            "synthetic-session-store",
+        );
+        let collected = source()
+            .collect(&entry, "epoch", "scope", "2026-11-02T00:00:00Z")
+            .expect("the healthy tail settles");
+        assert_eq!(
+            collected.oversized_lines, 1,
+            "content one byte past the limit is drained once"
+        );
+        assert_eq!(collected.skipped_lines, 0);
+        assert_eq!(
+            collected.payloads.len(),
+            1,
+            "the healthy line behind the refused one is not swallowed"
+        );
+        assert_eq!(
+            collected.payloads[0]["observationId"], "parity#L1",
+            "the refused line still consumes exactly one ordinal"
+        );
+        assert_eq!(collected.checkpoint.line_ordinal, 2);
+        assert_eq!(
+            collected.checkpoint.byte_offset,
+            (line.len() + healthy.len()) as u64
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn line_ceiling_configuration_has_a_documented_default_and_a_validated_bound() {
+        assert_eq!(
+            TranscriptSourceConfig::default().max_line_bytes(),
+            MAX_LINE_BYTES,
+            "the documented default is the 8 MiB content ceiling"
+        );
+        assert_eq!(
+            TranscriptSourceConfig::new(MAX_CONFIGURABLE_LINE_BYTES)
+                .expect("the configured upper bound is accepted")
+                .max_line_bytes(),
+            MAX_CONFIGURABLE_LINE_BYTES
+        );
+        assert_eq!(
+            TranscriptSourceConfig::new(0),
+            Err(TranscriptSourceConfigError::Zero)
+        );
+        assert_eq!(
+            TranscriptSourceConfig::new(MAX_CONFIGURABLE_LINE_BYTES + 1),
+            Err(TranscriptSourceConfigError::AboveCeiling)
+        );
+
+        let configured = TranscriptSourceConfig::new(MAX_LINE_BYTES + 1).expect("within the bound");
+        let source = TranscriptSource::of_with_config(&NeverCodec, configured)
+            .expect("the codec declares a transcript spec");
+        assert_eq!(source.config(), configured);
+    }
+
+    #[test]
+    fn a_configured_ceiling_accepts_a_record_larger_than_the_default() {
+        let content = record_with_content_bytes(MAX_LINE_BYTES + 1);
+        let line = format!("{content}\n");
+        let healthy = "{\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":7}}}}\n";
+        let (dir, entry) = write_session(
+            &[line.as_str(), healthy],
+            "configured-limit.jsonl",
+            "synthetic-session-store",
+        );
+
+        let default = source()
+            .collect(&entry, "epoch", "scope", "2026-11-02T00:00:00Z")
+            .expect("the healthy tail settles under the default");
+        assert_eq!(default.oversized_lines, 1);
+        assert_eq!(default.payloads.len(), 1);
+
+        let config = TranscriptSourceConfig::new(MAX_LINE_BYTES + 1)
+            .expect("one byte over the default is inside the validated bound");
+        let configured = TranscriptSource::of_with_config(&NeverCodec, config)
+            .expect("the codec declares a transcript spec");
+        let accepted = configured
+            .collect(&entry, "epoch", "scope", "2026-11-02T00:00:00Z")
+            .expect("a configured ceiling reads the larger record");
+        assert_eq!(
+            accepted.oversized_lines, 0,
+            "the configured ceiling accommodates the larger legitimate record"
+        );
+        assert_eq!(accepted.payloads.len(), 2);
+        assert_eq!(accepted.payloads[0]["observationId"], "parity#L0");
+        assert_eq!(
+            accepted.checkpoint.byte_offset,
+            (line.len() + healthy.len()) as u64
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1294,6 +1548,7 @@ mod tests {
         let codex = TranscriptSource {
             codec: &NeverCodec,
             usage: CODEX_SPEC,
+            config: TranscriptSourceConfig::default(),
         };
         let collected = codex.collect_lines(
             "parity",

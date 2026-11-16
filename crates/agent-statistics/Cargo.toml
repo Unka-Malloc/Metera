@@ -1,6 +1,6 @@
 [package]
 name = "agent-statistics"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ description = "Local usage measurement, aggregation and metering journal engine:
 [dependencies]
 acop.workspace = true
 acop-usage-source.workspace = true
+metera-sdk.workspace = true
 token-usage-detector.workspace = true
 collection-store.workspace = true
 acativa.workspace = true

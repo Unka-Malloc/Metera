@@ -1,7 +1,7 @@
 //! Private, bounded request counters for traffic actually handled by the
 //! local LLM Gateway. This is intentionally separate from agent token usage.
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use collection_store::fs::{atomic_write_private_text_bounded, read_private_text_bounded};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -17,14 +17,67 @@ const MAX_DAYS: usize = 90;
 pub(crate) const MAX_MODELS_PER_DAY: usize = 64;
 const MAX_MODEL_BYTES: usize = 128;
 
-/// How long a counted request may stay in memory before the recorder writes
-/// the document. The write is still atomic (temp file, fsync, rename); only
-/// its cadence changes from every request to at most once per interval.
+/// The default cadence: one write attempt per thirty seconds of counted
+/// requests. The write is still atomic (temp file, fsync, rename); only its
+/// cadence changes from every request to at most once per interval.
 ///
 /// A crash can lose at most this window of request counters. The counters are
 /// operational traffic figures, not the metering ledger, so the bound is the
 /// same durability trade a bounded batch always makes.
-const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
+pub const DEFAULT_FLUSH_INTERVAL: Duration = Duration::from_secs(30);
+
+/// The shortest cadence a host may configure. Below one second the atomic
+/// replace costs more than the batching saves and a failed write would retry
+/// almost continuously.
+pub const MIN_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The longest cadence a host may configure. One hour bounds the counter loss
+/// a process crash can cause while still allowing a low-traffic deployment to
+/// write far less often than the default.
+pub const MAX_FLUSH_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// The recorder's named configuration.
+///
+/// The flush cadence is the only knob: it trades write frequency against the
+/// window of request counters a crash can lose. `Default` is
+/// [`DEFAULT_FLUSH_INTERVAL`] (30 seconds); [`Self::new`] validates the value
+/// between [`MIN_FLUSH_INTERVAL`] and [`MAX_FLUSH_INTERVAL`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GatewayUsageConfig {
+    flush_interval: Duration,
+}
+
+impl Default for GatewayUsageConfig {
+    fn default() -> Self {
+        Self {
+            flush_interval: DEFAULT_FLUSH_INTERVAL,
+        }
+    }
+}
+
+impl GatewayUsageConfig {
+    /// A configuration with an explicit flush cadence.
+    pub fn new(flush_interval: Duration) -> Result<Self> {
+        if flush_interval < MIN_FLUSH_INTERVAL {
+            bail!(
+                "the gateway usage flush interval must be at least {} seconds",
+                MIN_FLUSH_INTERVAL.as_secs()
+            );
+        }
+        if flush_interval > MAX_FLUSH_INTERVAL {
+            bail!(
+                "the gateway usage flush interval must not exceed {} seconds",
+                MAX_FLUSH_INTERVAL.as_secs()
+            );
+        }
+        Ok(Self { flush_interval })
+    }
+
+    /// The configured cadence.
+    pub fn flush_interval(&self) -> Duration {
+        self.flush_interval
+    }
+}
 
 /// One retained day of request counters. Constructed only by the recorder;
 /// read by the snapshot and the metrics exposition.
@@ -97,8 +150,14 @@ pub struct GatewayUsageRecorder {
 }
 
 impl GatewayUsageRecorder {
+    /// A recorder with the default [`GatewayUsageConfig`].
     pub fn open(path: PathBuf) -> Result<Self> {
-        Self::with_interval(path, FLUSH_INTERVAL)
+        Self::open_with_config(path, GatewayUsageConfig::default())
+    }
+
+    /// A recorder whose flush cadence comes from the host's configuration.
+    pub fn open_with_config(path: PathBuf, config: GatewayUsageConfig) -> Result<Self> {
+        Self::with_interval(path, config.flush_interval())
     }
 
     fn with_interval(path: PathBuf, flush_interval: Duration) -> Result<Self> {
@@ -437,6 +496,50 @@ mod tests {
         assert_eq!(recorder.revision(), 1, "an invalid model is not counted");
         recorder.record_model("/v1/responses", None, "ok-model");
         assert_eq!(recorder.revision(), 2);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn flush_cadence_configuration_has_a_default_and_validated_bounds() {
+        assert_eq!(
+            GatewayUsageConfig::default().flush_interval(),
+            DEFAULT_FLUSH_INTERVAL,
+            "the default cadence is the documented 30 seconds"
+        );
+        assert_eq!(
+            GatewayUsageConfig::new(MIN_FLUSH_INTERVAL)
+                .expect("the lower bound is accepted")
+                .flush_interval(),
+            MIN_FLUSH_INTERVAL
+        );
+        assert_eq!(
+            GatewayUsageConfig::new(MAX_FLUSH_INTERVAL)
+                .expect("the upper bound is accepted")
+                .flush_interval(),
+            MAX_FLUSH_INTERVAL
+        );
+        assert!(
+            GatewayUsageConfig::new(MIN_FLUSH_INTERVAL - Duration::from_millis(1)).is_err(),
+            "a cadence below the lower bound is refused"
+        );
+        assert!(
+            GatewayUsageConfig::new(MAX_FLUSH_INTERVAL + Duration::from_secs(1)).is_err(),
+            "a cadence above the upper bound is refused"
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "metera-gateway-usage-config-{}",
+            uuid::Uuid::new_v4()
+        ));
+        collection_store::fs::ensure_private_dir(&root).unwrap();
+        let config = GatewayUsageConfig::new(Duration::from_secs(5)).expect("within the bounds");
+        let recorder =
+            GatewayUsageRecorder::open_with_config(root.join("usage.json"), config).unwrap();
+        assert_eq!(
+            recorder.flush_interval,
+            config.flush_interval(),
+            "the configured cadence is the value the recorder uses"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -159,6 +159,13 @@ fn parse_response(response: &[u8]) -> Result<Value, Error> {
                     | "usage_reading_incomplete"
                     | "usage_reading_inconsistent"
                     | "usage_series_mismatch"
+                    | "attribution_too_large"
+                    | "attribution_invalid"
+                    | "attribution_measurement_conflict"
+                    | "attribution_unit_conflict"
+                    | "attribution_overflow"
+                    | "dimensions_invalid"
+                    | "dimensions_too_large"
             ) {
                 return Err(Error::Envelope);
             }
@@ -229,6 +236,13 @@ mod tests {
             "usage_reading_incomplete",
             "usage_reading_inconsistent",
             "usage_series_mismatch",
+            "attribution_too_large",
+            "attribution_invalid",
+            "attribution_measurement_conflict",
+            "attribution_unit_conflict",
+            "attribution_overflow",
+            "dimensions_invalid",
+            "dimensions_too_large",
         ] {
             let refused = serde_json::to_vec(&json!({
                 "protocol": PROTOCOL, "error": {"code": code}

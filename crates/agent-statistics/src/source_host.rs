@@ -106,17 +106,23 @@ impl ReadingSettlement {
     }
 }
 
-/// Rendered exposition reuse: `((max, min) facts watermark, gateway
-/// fingerprint, text)`. A scrape re-renders when settlement writes,
-/// when the oldest served fact crosses the retention horizon, or when
-/// the gateway counters change.
-type ExpositionCache = std::sync::Mutex<Option<((i64, i64), u64, String)>>;
+/// Rendered fact exposition reuse: `((max, min) facts watermark, text,
+/// truncated)`. Facts change on settlement or when the oldest served fact
+/// crosses the retention horizon; the gateway families have their own slot
+/// because they change on a different clock.
+type FactExpositionCache = std::sync::Mutex<Option<((i64, i64), String, bool)>>;
+
+/// Rendered gateway exposition reuse keyed by the recorder's monotonic
+/// document revision: `(revision, text, truncated)`. A revision of `0` means
+/// the document was not taken from a live recorder, so it is never cached.
+type GatewayExpositionCache = std::sync::Mutex<Option<(u64, String, bool)>>;
 
 /// The host's composition of the base journal over one resolved data home.
 pub struct UsageSourceHost {
     journal: UsageJournal,
     data_home: PathBuf,
-    exposition_cache: ExpositionCache,
+    fact_exposition_cache: FactExpositionCache,
+    gateway_exposition_cache: GatewayExpositionCache,
 }
 
 impl std::fmt::Debug for UsageSourceHost {
@@ -138,7 +144,8 @@ impl UsageSourceHost {
         Ok(Self {
             journal: UsageJournal::open(&resolved)?,
             data_home,
-            exposition_cache: std::sync::Mutex::new(None),
+            fact_exposition_cache: std::sync::Mutex::new(None),
+            gateway_exposition_cache: std::sync::Mutex::new(None),
         })
     }
 
@@ -154,29 +161,52 @@ impl UsageSourceHost {
             .join(WORKFLOW_LEDGER_FILE_NAME)
     }
 
-    /// Serve a rendered exposition from cache while nothing changed: the
-    /// journal's write watermark covers settled and retracted facts, the
-    /// fingerprint covers the gateway document folded into the text. A
-    /// scrape re-renders on real change, never on interval.
-    pub fn exposition_cached(
+    /// Serve the fact part of a rendered exposition from cache while the
+    /// journal watermark is unchanged. A scrape that only sees new gateway
+    /// counters reuses this text and never re-walks retained facts.
+    pub fn exposition_facts_cached(
         &self,
-        gateway_fingerprint: u64,
-        render: impl FnOnce(&Self) -> LedgerResult<String>,
-    ) -> LedgerResult<String> {
+        render: impl FnOnce(&Self) -> LedgerResult<(String, bool)>,
+    ) -> LedgerResult<(String, bool)> {
         let watermark = self.journal.facts_watermark()?;
         let mut slot = self
-            .exposition_cache
+            .fact_exposition_cache
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        if let Some((at, fingerprint, text)) = &*slot
+        if let Some((at, text, truncated)) = &*slot
             && *at == watermark
-            && *fingerprint == gateway_fingerprint
         {
-            return Ok(text.clone());
+            return Ok((text.clone(), *truncated));
         }
-        let text = render(self)?;
-        *slot = Some((watermark, gateway_fingerprint, text.clone()));
-        Ok(text)
+        let (text, truncated) = render(self)?;
+        *slot = Some((watermark, text.clone(), truncated));
+        Ok((text, truncated))
+    }
+
+    /// Serve the gateway part of a rendered exposition from cache while the
+    /// recorder's monotonic revision is unchanged. Revision `0` is a document
+    /// that did not come from a live recorder (a caller read it from disk), so
+    /// it is always rendered rather than cached under a colliding key.
+    pub fn exposition_gateway_cached(
+        &self,
+        revision: u64,
+        render: impl FnOnce() -> (String, bool),
+    ) -> (String, bool) {
+        if revision != 0 {
+            let mut slot = self
+                .gateway_exposition_cache
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some((at, text, truncated)) = &*slot
+                && *at == revision
+            {
+                return (text.clone(), *truncated);
+            }
+            let rendered = render();
+            *slot = Some((revision, rendered.0.clone(), rendered.1));
+            return rendered;
+        }
+        render()
     }
 
     /// Issue the admission one source presents to the journal: the binding the
@@ -201,6 +231,20 @@ impl UsageSourceHost {
         UsageSourcePort::publish(&mut self.journal, admission, batch)
     }
 
+    /// Settle one pushed batch naming each payload's host-issued logical
+    /// measurement. Two transports that forward the same call supply the
+    /// same reference and settle one fact; the payload itself cannot assert
+    /// it.
+    pub fn publish_measured(
+        &mut self,
+        admission: &SourceAdmission,
+        batch: &PublishBatch,
+        measurement_of: impl Fn(usize, &Value) -> Option<String>,
+    ) -> LedgerResult<IngestReport> {
+        self.journal
+            .publish_measured(admission, batch, measurement_of)
+    }
+
     /// Settle a lazily-produced batch sequence at a bounded commit
     /// cadence: every batch commits in its own transaction, so a
     /// mid-sequence failure stops the read with every earlier batch
@@ -216,6 +260,19 @@ impl UsageSourceHost {
         self.journal.publish_all(admission, batches)
     }
 
+    /// Settle a lazily-produced batch sequence naming each payload's
+    /// host-issued logical measurement; see
+    /// [`UsageJournal::publish_all_measured`].
+    pub fn publish_all_measured(
+        &mut self,
+        admission: &SourceAdmission,
+        batches: impl IntoIterator<Item = LedgerResult<PublishBatch>>,
+        measurement_of: impl Fn(usize, &Value) -> Option<String>,
+    ) -> LedgerResult<IngestReport> {
+        self.journal
+            .publish_all_measured(admission, batches, measurement_of)
+    }
+
     /// Retire one transcript source's unversioned `session#<digits>`
     /// ids — the one-time cutover a collector runs before its first
     /// versioned `session#L<line>` settle; see
@@ -226,6 +283,17 @@ impl UsageSourceHost {
         scope_ref: &str,
     ) -> LedgerResult<u64> {
         self.journal.retire_transcript_ids(source_glob, scope_ref)
+    }
+
+    /// Read one durable metadata value (a cutover marker or a transcript
+    /// checkpoint); see [`UsageJournal::metadata`].
+    pub fn metadata(&self, key: &str) -> LedgerResult<Option<String>> {
+        self.journal.metadata(key)
+    }
+
+    /// Write one durable metadata value; see [`UsageJournal::set_metadata`].
+    pub fn set_metadata(&mut self, key: &str, value: &str) -> LedgerResult<()> {
+        self.journal.set_metadata(key, value)
     }
 
     /// Settle one observation the host already bound.
@@ -292,7 +360,7 @@ impl UsageSourceHost {
         // retractions on the next lookup, but this host rendered the
         // fact — drop the text now rather than wait for the seek.
         *self
-            .exposition_cache
+            .fact_exposition_cache
             .lock()
             .unwrap_or_else(|poison| poison.into_inner()) = None;
         Ok(receipt)
@@ -1005,26 +1073,63 @@ mod tests {
         )
         .expect("recorded");
 
-        // Cache-hit and fingerprint paths, observed directly: a still
-        // watermark serves the cached text, a changed gateway document
-        // re-renders even while nothing settled.
-        let renders = AtomicU64::new(0);
-        let counted = |host: &UsageSourceHost, fingerprint: u64| {
-            host.exposition_cached(fingerprint, |_| {
-                renders.fetch_add(1, Ordering::Relaxed);
-                Ok(String::new())
+        // Cache-hit paths, observed directly: a still watermark serves the
+        // fact text, and a still document revision serves the gateway text.
+        // The two slots are independent, so a change on one clock does not
+        // re-walk the other.
+        let fact_renders = AtomicU64::new(0);
+        let gateway_renders = AtomicU64::new(0);
+        let counted_facts = |host: &UsageSourceHost| {
+            host.exposition_facts_cached(|_| {
+                fact_renders.fetch_add(1, Ordering::Relaxed);
+                Ok((String::new(), false))
             })
-            .expect("render")
+            .expect("render facts")
         };
-        counted(&host, 0);
-        counted(&host, 0);
-        assert_eq!(renders.load(Ordering::Relaxed), 1, "cache served the hit");
-        counted(&host, 7);
+        counted_facts(&host);
+        counted_facts(&host);
         assert_eq!(
-            renders.load(Ordering::Relaxed),
-            2,
-            "a gateway fingerprint change re-renders on a still watermark"
+            fact_renders.load(Ordering::Relaxed),
+            1,
+            "the unchanged watermark served the fact text"
         );
+
+        let counted_gateway = |host: &UsageSourceHost, revision: u64| {
+            host.exposition_gateway_cached(revision, || {
+                gateway_renders.fetch_add(1, Ordering::Relaxed);
+                (String::new(), false)
+            })
+        };
+        counted_gateway(&host, 1);
+        counted_gateway(&host, 1);
+        assert_eq!(
+            gateway_renders.load(Ordering::Relaxed),
+            1,
+            "the unchanged revision served the gateway text"
+        );
+        counted_gateway(&host, 2);
+        assert_eq!(
+            gateway_renders.load(Ordering::Relaxed),
+            2,
+            "a new gateway revision re-renders while facts stay cached"
+        );
+        counted_gateway(&host, 0);
+        assert_eq!(
+            gateway_renders.load(Ordering::Relaxed),
+            3,
+            "a document with no live revision is never cached under a colliding key"
+        );
+        assert_eq!(
+            fact_renders.load(Ordering::Relaxed),
+            1,
+            "gateway changes never re-render the fact text"
+        );
+        // The probe above deliberately cached an empty string; clear the
+        // slot so the end-to-end render below starts from the real facts.
+        *host
+            .fact_exposition_cache
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = None;
 
         let rendered = |host: &UsageSourceHost| crate::export::render(host, None).expect("render");
         let first = rendered(&host);

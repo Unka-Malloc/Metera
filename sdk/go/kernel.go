@@ -37,6 +37,15 @@ var refusalCodes = map[string]bool{
 	"usage_reading_incomplete":     true,
 	"usage_reading_inconsistent":   true,
 	"usage_series_mismatch":        true,
+
+	"attribution_too_large":            true,
+	"attribution_invalid":              true,
+	"attribution_measurement_conflict": true,
+	"attribution_unit_conflict":        true,
+	"attribution_overflow":             true,
+
+	"dimensions_invalid":   true,
+	"dimensions_too_large": true,
 }
 
 type RefusedError struct {

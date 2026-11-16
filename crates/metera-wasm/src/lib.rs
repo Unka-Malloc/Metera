@@ -3,8 +3,10 @@ use std::collections::BTreeMap;
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod dispatch;
-#[cfg(any(target_arch = "wasm32", test))]
-mod store;
+/// Native build of the same session normalization and advance rules the
+/// WebAssembly kernel runs. Integration tests use it as the reference side of
+/// the golden comparison; it is not a separate accounting implementation.
+pub mod store;
 
 #[cfg(any(target_arch = "wasm32", test))]
 #[derive(Default)]

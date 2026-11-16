@@ -9,10 +9,33 @@ usage journal, aggregation and retained reports.
 
 ```toml
 [dependencies]
-token-usage-detector = "0.2"   # records → bound usage observations
-balance-detector = "0.2"       # provider responses → bound balance facts
-agent-statistics = "0.3"       # usage journal, aggregation and retained reports
+token-usage-detector = "0.3"   # records → bound usage observations
+balance-detector = "0.3"       # provider responses → bound balance facts
+agent-statistics = "0.4"       # usage journal, aggregation and retained reports
 ```
+
+`agent-statistics` 0.4.0 is the first release with the measured-transport,
+trace-attribution and open-label-dimension API described below; the 0.3.0
+crate on crates.io predates it. `acop-usage-source` 0.2.0 adds the resumable
+`ReadCheckpoint`, and `collection-store` 0.2.0 adds the keyed
+`write_collection_upserting_items` that `agent-statistics` 0.4.0 consumes, so
+both also need releases. `metera-sdk` 0.2.0 is a feature release: it adds
+the `attribution`, `dimensions` and `window` host surface, so the published
+0.1.0 content cannot absorb it. A published version is immutable, so publish
+each requirement before the crate that names it:
+
+1. `token-usage-detector` 0.3.0
+2. `metera-sdk` 0.2.0
+3. `acop-usage-source` 0.2.0
+4. `collection-store` 0.2.0
+5. `balance-detector` 0.3.0
+6. `agent-statistics` 0.4.0
+
+`metera-sdk` 0.2.0 names `token-usage-detector` 0.3.0; `acop-usage-source`
+0.2.0 names `metera-sdk` 0.2.0 and `token-usage-detector` 0.3.0;
+`balance-detector` 0.3.0 names `token-usage-detector` 0.3.0; and
+`agent-statistics` 0.4.0 names all four, so the numbered order resolves every
+requirement from crates.io without patching.
 
 `collection-store` is the storage primitive underneath `agent-statistics`; depend
 on it directly only when the host also needs bounded collection documents.
@@ -102,6 +125,140 @@ fn deliver(state_root: &str, batch: &PublishBatch) -> Result<(), Box<dyn std::er
 `admit_page` accepts a pulled page against the request `resume_request` issued;
 `admit_observation` accepts one observation the host already bound. All three
 paths land in the same ledger as the scan's native readings.
+
+### One measurement, several transports
+
+An agent log and a gateway forward can report the same call in different record
+shapes. The host decides they are one measurement by issuing one measurement
+reference for both reports — the payload itself never names it:
+
+```rust
+use agent_statistics::transcript::{TRANSCRIPT_SCOPE, collect_transcript_session_measured};
+
+// The host correlates an ACOP record to the call identity it knows.
+let report = collect_transcript_session_measured(
+    &mut host,
+    &admission,
+    &source,
+    &entry,
+    TRANSCRIPT_SCOPE,
+    fallback_observed_at,
+    |payload| correlate(payload), // the host's Option<String>, never from the store
+)?;
+```
+
+The gateway binds its own transport with the same reference
+(`gateway_binding.bind_value(payload, Some(measurement))` or
+`bind_observation(observation, Some(measurement))`) and admits it through
+`admit_observation`; a pushed gateway batch can use
+`publish_measured`/`publish_all_measured` to apply the same correlation.
+The journal keys facts by `scope#measurement:<reference>#metric`, so the second
+transport settles `Unchanged` beside the first instead of billing the session
+twice. A report that carries no reference keeps its own observation identity,
+which is the deduplication a rescan of the same agent store already gets.
+
+### Trace and turn attribution
+
+A routed call can be observed at several hops. The host binds each observation
+to the trace, turn and hop it knows, then records one report per hop:
+
+```rust
+use agent_statistics::trace::{
+    TraceAttributionStore, TraceBinding, attribution_record, trace_attribution_summary,
+};
+
+fn attribute(state_root: &str, observation: &token_usage_detector::BoundObservation)
+    -> Result<(), Box<dyn std::error::Error>> {
+    let binding = TraceBinding::new("trace-1", "turn-1", "gateway.example")?;
+    let report = attribution_record(&binding, observation)?;
+    let store = TraceAttributionStore::open(&serde_json::json!({"stateRoot": state_root}))?;
+    store.record(&report)?;
+
+    // Strongly typed, deduplicated and ready for a client or backend consumer.
+    let summary = trace_attribution_summary(&serde_json::json!({"stateRoot": state_root}))?;
+    let _tokens = summary.totals.tokens;
+    let _cost = summary.totals.cost;
+    Ok(())
+}
+```
+
+Reports are stored in the `agent-trace-attribution` collection through
+`collection-store` and are upserted by `(trace, turn, measurement, hop, source)`,
+so replaying a hop replaces its report instead of growing the collection. The
+fold deduplicates by the host-issued `measurementRef`: the same call reported by
+a client, a gateway and a provider contributes one measurement, while every hop
+remains in `hops`. Different measurements add by trace and turn, exact decimal
+costs are totalled per currency, and a disagreement between hops keeps the
+stronger claim and appears in `conflicts`. A reading with `quality: unknown`
+contributes no zero; it is counted in `unknownReadings`.
+
+The same fold is the Wasm kernel operation `attribution.aggregate`
+(`metera_sdk::Kernel::aggregate_attribution`). The checked-in
+`attribution-golden.json` fixture is compared natively, through the tracked
+kernel and through the collection-backed store, so a non-Rust consumer and a
+Rust host cannot disagree about multi-hop deduplication or cost totals.
+
+### Open-label dimensions and trace completeness
+
+The runtime owns the vocabulary. Build samples with any bounded label keys and
+fold them through the same rule the kernel runs:
+
+```rust
+use agent_statistics::dimensions::{DimensionSample, aggregate};
+
+let samples = vec![DimensionSample {
+    sample_id: "wake-1".to_owned(),
+    labels: [
+        ("trigger_kind".to_owned(), "wake".to_owned()),
+        ("outcome".to_owned(), "empty".to_owned()),
+    ]
+    .into_iter()
+    .collect(),
+    tokens: Default::default(),
+    active: Some(false),
+    trace: Some(agent_statistics::dimensions::TraceCompleteness {
+        expected_hops: 2,
+        observed_hops: 2,
+    }),
+    // Associate only host-redacted metadata; values never leave the fold.
+    metadata: Some([("chain".to_owned(), "run-1".to_owned())].into_iter().collect()),
+}];
+let aggregation = aggregate(samples, true)?;
+for group in &aggregation.groups {
+    let _idle = group.idle.density;              // Option<Ratio>, None if unclassified
+    let _complete = group.trace.completeness;    // observed / expected hops
+    let _keys = &group.metadata.keys;            // key names, never values
+}
+```
+
+The label set is the group key, sorted deterministically. A duplicate
+`sample_id` is counted once and reported in `duplicate_samples`; a conflicting
+duplicate also increments `conflicting_samples`. `associate_metadata = false`
+ignores metadata entirely; `true` aggregates only presence and key names.
+The same request shape is the Wasm operation `dimensions.aggregate`, so a Go
+or another non-Rust host gets byte-identical JSON from the tracked kernel.
+
+### Local limits are host configuration
+
+Two local limits are deployment policy rather than build-time constants; each
+keeps an explicit default and validates the value the host supplies:
+
+- `acop_usage_source::TranscriptSourceConfig` sets the transcript line ceiling.
+  `max_line_bytes` defaults to `MAX_LINE_BYTES` (8 MiB of content, excluding
+  the trailing `\n`); `TranscriptSourceConfig::new` accepts up to
+  `MAX_CONFIGURABLE_LINE_BYTES` (64 MiB) and refuses zero or a larger value.
+  Pass it with `TranscriptSource::of_with_config(codec, config)`.
+- `agent_statistics::gateway::GatewayUsageConfig` sets how often the gateway
+  request-counter document is written. The cadence defaults to
+  `DEFAULT_FLUSH_INTERVAL` (30 seconds); `GatewayUsageConfig::new` accepts
+  between `MIN_FLUSH_INTERVAL` (1 second) and `MAX_FLUSH_INTERVAL` (1 hour).
+  Pass it with `GatewayUsageRecorder::open_with_config(path, config)`. The
+  write stays atomic, and `flush`/`Drop` still persist the final batch.
+
+Both bounds are allocation and durability guards, not accounting policy: a
+line at the configured ceiling settles and one past it is refused without
+cutting off the healthy tail; a crash loses at most the configured flush window
+of operational request counters, never journal facts.
 
 ### Balance facts are not statistics input
 

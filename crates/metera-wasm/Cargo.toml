@@ -13,6 +13,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 acop-usage-core.workspace = true
-metera-sdk = { path = "../metera-sdk", version = "0.1.0", default-features = false }
+metera-sdk = { path = "../metera-sdk", version = "0.2.0", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+metera-sdk = { path = "../metera-sdk", version = "0.2.0" }

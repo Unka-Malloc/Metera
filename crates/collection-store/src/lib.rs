@@ -100,6 +100,90 @@ impl CollectionStore {
         write_normalized_collection(&self.collection_path(collection)?, &document)?;
         Ok(document)
     }
+
+    /// Upsert the supplied items into a collection by caller-defined key.
+    ///
+    /// An item whose key already exists replaces the stored item in place, so a
+    /// retried delivery cannot grow the collection or publish a second copy.
+    /// New keys append. Non-item metadata supplied with the write updates the
+    /// stored document; metadata the write omits is retained, so a collection's
+    /// own schema marker survives an item-only update. `max_items` and the
+    /// document byte bound then retain the complete newest items exactly like
+    /// [`Self::write_collection_retaining_latest_items`]. An item the key
+    /// function cannot key is refused instead of being appended ambiguously.
+    pub fn write_collection_upserting_items<F>(
+        &self,
+        collection: &str,
+        value: Value,
+        max_items: usize,
+        key: F,
+    ) -> Result<Value>
+    where
+        F: Fn(&Value) -> Option<String>,
+    {
+        ensure!(
+            max_items > 0,
+            "collection retention requires at least one item"
+        );
+        let incoming = normalize_collection(collection, value)?;
+        let incoming_items = incoming
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .ok_or_else(|| anyhow!("collection upsert requires an items array"))?;
+        let path = self.collection_path(collection)?;
+        let existing = read_json_or_default(&path, MAX_COLLECTION_DOCUMENT_BYTES, || {
+            empty_collection(collection)
+        })?;
+        validate_current_collection_document(collection, &existing)?;
+        let mut document = existing;
+        if let (Value::Object(incoming), Value::Object(document)) = (incoming, &mut document) {
+            for (field, value) in incoming {
+                if field != "items" {
+                    document.insert(field, value);
+                }
+            }
+        }
+        let existing_items = document
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .ok_or_else(|| anyhow!("collection upsert requires an items array"))?;
+        // Index the existing keys once; a large retained collection would make
+        // a per-incoming-item rescan quadratic.
+        let mut slots = existing_items.into_iter().map(Some).collect::<Vec<_>>();
+        let mut index = std::collections::BTreeMap::<String, usize>::new();
+        let keys = slots
+            .iter()
+            .map(|item| {
+                item.as_ref()
+                    .and_then(&key)
+                    .filter(|item_key| !item_key.is_empty())
+            })
+            .collect::<Vec<_>>();
+        for (position, item_key) in keys.into_iter().enumerate() {
+            let Some(item_key) = item_key else { continue };
+            if index.insert(item_key, position).is_some() {
+                slots[position] = None;
+            }
+        }
+        for item in incoming_items {
+            let item_key = key(&item)
+                .filter(|item_key| !item_key.is_empty())
+                .ok_or_else(|| anyhow!("collection item key is missing"))?;
+            match index.get(&item_key) {
+                Some(position) => slots[*position] = Some(item),
+                None => {
+                    index.insert(item_key, slots.len());
+                    slots.push(Some(item));
+                }
+            }
+        }
+        document["items"] = Value::Array(slots.into_iter().flatten().collect());
+        retain_latest_items(&mut document, max_items, MAX_COLLECTION_DOCUMENT_BYTES)?;
+        write_normalized_collection(&path, &document)?;
+        Ok(document)
+    }
 }
 
 /// Project the owned layout without opening or initializing a data home.
@@ -551,6 +635,82 @@ mod tests {
         let mut under = exact.clone();
         retain_latest_items(&mut under, 10, budget - 1).unwrap();
         assert_eq!(under["items"], json!([items[1].clone()]));
+    }
+
+    #[test]
+    fn keyed_upsert_replaces_in_place_and_never_duplicates_a_replay() {
+        let root = temp_root();
+        let store = CollectionStore::new(root.clone()).unwrap();
+        let key = |item: &Value| item.get("id").and_then(Value::as_str).map(str::to_owned);
+        store
+            .write_collection_upserting_items(
+                "trace-attribution",
+                json!({"label": "v1", "items": [{"id": "m-1", "tokens": 10}, {"id": "m-2", "tokens": 20}]}),
+                10,
+                key,
+            )
+            .unwrap();
+        let replay = store
+            .write_collection_upserting_items(
+                "trace-attribution",
+                json!({"items": [{"id": "m-1", "tokens": 11}]}),
+                10,
+                key,
+            )
+            .unwrap();
+        assert_eq!(
+            replay["items"],
+            json!([{"id": "m-1", "tokens": 11}, {"id": "m-2", "tokens": 20}])
+        );
+        let appended = store
+            .write_collection_upserting_items(
+                "trace-attribution",
+                json!({"items": [{"id": "m-3", "tokens": 30}]}),
+                10,
+                key,
+            )
+            .unwrap();
+        assert_eq!(appended["items"].as_array().unwrap().len(), 3);
+        assert_eq!(appended["items"][2]["id"], "m-3");
+        assert_eq!(appended["label"], "v1");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn keyed_upsert_bounds_and_refuses_an_unkeyed_item() {
+        let root = temp_root();
+        let store = CollectionStore::new(root.clone()).unwrap();
+        let key = |item: &Value| item.get("id").and_then(Value::as_str).map(str::to_owned);
+        let saved = store
+            .write_collection_upserting_items(
+                "trace-attribution",
+                json!({"items": [
+                    {"id": "m-1", "tokens": 1},
+                    {"id": "m-2", "tokens": 2},
+                    {"id": "m-3", "tokens": 3}
+                ]}),
+                2,
+                key,
+            )
+            .unwrap();
+        assert_eq!(
+            saved["items"],
+            json!([{"id": "m-2", "tokens": 2}, {"id": "m-3", "tokens": 3}])
+        );
+        let error = store
+            .write_collection_upserting_items(
+                "trace-attribution",
+                json!({"items": [{"tokens": 9}]}),
+                10,
+                key,
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("item key is missing"));
+        assert_eq!(
+            store.read_collection("trace-attribution").unwrap()["items"],
+            json!([{"id": "m-2", "tokens": 2}, {"id": "m-3", "tokens": 3}])
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

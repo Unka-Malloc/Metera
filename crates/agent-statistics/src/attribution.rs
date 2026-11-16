@@ -1,12 +1,10 @@
 //! Metadata-first native-history token extraction and model attribution.
 
-use crate::contract::{
-    ADDITIVE_CACHE_READ_FIELDS, ADDITIVE_CACHE_WRITE_FIELDS, CounterReading, HistoryUsageSummary,
-    MessageUsage, UsageAccuracy, counter_reading, number_in, text_field,
-};
+use crate::contract::{HistoryUsageSummary, MessageUsage, UsageAccuracy, text_field};
 use crate::variant::{UsageVariant, model_label, prefer_recorded_model};
 use crate::window::UsageWindow;
 use serde_json::Value;
+use token_usage_detector::counters::fold_usage_counters;
 
 /// Prefers provider/runtime counters and estimates only message segments that
 /// are not covered by native usage metadata. The caller persists the result at
@@ -139,47 +137,26 @@ fn add_explicit_usage(
 pub fn message_usage(message: &Value, default_model: Option<String>) -> Option<MessageUsage> {
     let usage = message.get("usage")?;
     let object = usage.as_object()?;
+    // This reader and `normalize::extract_token_usage` fold the same record
+    // through the detector's one alias inventory and checked fold, so a
+    // spelling one path recognizes is never silently dropped by the other.
+    let fold = fold_usage_counters(object);
     // A counter that folds into a reported total refuses the whole record
     // when a spelling was named but never counted: folding it as absent
     // would emit a precise partial total the record never wrote.
-    let counted = |keys: &[&str]| -> Option<u64> {
-        match counter_reading(object, keys) {
-            CounterReading::Counted(count) => Some(count),
-            CounterReading::Absent => Some(0),
-            CounterReading::Uncounted => None,
-        }
-    };
-    let base_prompt = counted(&[
-        "promptTokens",
-        "prompt_tokens",
-        "inputTokens",
-        "input_tokens",
-    ])?;
-    let cache_read = counted(ADDITIVE_CACHE_READ_FIELDS)?;
-    let cache_write = counted(ADDITIVE_CACHE_WRITE_FIELDS)?;
+    if fold.tainted || fold.explicit_fields == 0 {
+        return None;
+    }
+    let mut prompt_tokens = fold.prompt_tokens;
+    let mut completion_tokens = fold.completion_tokens;
+    let field_total = prompt_tokens.checked_add(completion_tokens)?;
     // A record carrying an additive cache spelling has an additive total:
     // the categories sit outside the base count, so the reported total
     // predates or excludes them and cannot reconcile the fields back down.
-    let additive = ADDITIVE_CACHE_READ_FIELDS
-        .iter()
-        .chain(ADDITIVE_CACHE_WRITE_FIELDS)
-        .any(|key| object.contains_key(*key));
-    // Additive categories fold through checked arithmetic: an overflow
-    // refuses the whole record rather than emitting a saturated count the
-    // record never wrote.
-    let mut prompt_tokens = base_prompt
-        .checked_add(cache_read)
-        .and_then(|prompt| prompt.checked_add(cache_write))?;
-    let mut completion_tokens = counted(&[
-        "completionTokens",
-        "completion_tokens",
-        "outputTokens",
-        "output_tokens",
-    ])?;
-    let field_total = prompt_tokens.checked_add(completion_tokens)?;
-    let total_tokens = match additive {
+    let total_tokens = match fold.additive {
         true => field_total,
-        false => number_in(object, &["totalTokens", "total_tokens"])
+        false => fold
+            .reported_total
             .filter(|value| *value > 0)
             .unwrap_or(field_total),
     };
@@ -201,12 +178,12 @@ pub fn message_usage(message: &Value, default_model: Option<String>) -> Option<M
     let model =
         prefer_recorded_model(model_label(usage), message_model_label(message)).or(default_model);
     // A subset inside the base count is capped by the base; the additive
-    // cache-read share joins it the way `normalize` folds the same fields.
-    let cached_subset = counted(&["cachedInputTokens", "cached_input_tokens"])?;
-    let cached_input = cached_subset.min(base_prompt).checked_add(cache_read)?;
+    // cache-read share joins it the way the shared fold counts the same
+    // fields.
+    let cached_input = fold.cached_input_tokens.min(prompt_tokens);
     Some(MessageUsage {
         prompt_tokens,
-        cached_input_tokens: cached_input.min(prompt_tokens),
+        cached_input_tokens: cached_input,
         completion_tokens,
         total_tokens,
         model,
