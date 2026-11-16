@@ -55,6 +55,7 @@ dependencies = [
  "metera-sdk",
  "rusqlite",
  "serde_json",
+ "sha2",
  "tempfile",
  "token-usage-detector",
 ]
