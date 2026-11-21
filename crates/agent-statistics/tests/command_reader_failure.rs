@@ -24,7 +24,11 @@ fn install_failing_host() {
             ]
         },
         summarize_agent_history: |def, _, _, _| match def.id {
-            "unreadable" => Err(anyhow::anyhow!("history store could not be read")),
+            "unreadable" => Err(anyhow::Error::new(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "reader io failure",
+            ))
+            .context("opening /Users/private-user/.agent/history.sqlite")),
             _ => Ok(Default::default()),
         },
         target_status: |_, _| BTreeMap::new(),
@@ -72,11 +76,19 @@ fn a_failed_agent_reader_is_reported_as_skipped_not_as_zero_usage() {
     );
 
     let warnings: &Vec<Value> = report["warnings"].as_array().expect("warnings");
-    assert!(
-        warnings.iter().any(|warning| {
+    let failure_warning = warnings
+        .iter()
+        .find(|warning| {
             warning["code"] == "agent_history_read_failed" && warning["agentId"] == "unreadable"
-        }),
-        "the failure is not silent: {warnings:?}"
+        })
+        .expect("the failure is not silent");
+    assert_eq!(
+        failure_warning["reason"], "history_permission_denied",
+        "the warning names a stable failure class: {failure_warning}"
+    );
+    assert!(
+        !report.to_string().contains("private-user"),
+        "the reader's raw error text never reaches the report: {report}"
     );
 
     let readable = agents

@@ -178,12 +178,14 @@ fn summarize_agent_history(
             Err(error) => {
                 // A failed reader is not "this agent used nothing": the
                 // summary carries the skip so the report can reconcile the
-                // undercount, and the warning names the reason. The scan
+                // undercount, and the warning names a stable, path-free reason
+                // — a reader's error text can embed the user path it failed to
+                // open, and the report is retained and shared. The scan
                 // continues for the agents that did read.
                 warnings.push(json!({
                     "code": "agent_history_read_failed",
                     "agentId": def.id,
-                    "reason": error.to_string(),
+                    "reason": history_read_reason(&error),
                 }));
                 HistoryUsageSummary {
                     source: Some("native-usage-source-unavailable"),
@@ -201,6 +203,22 @@ fn summarize_agent_history(
             ..HistoryUsageSummary::default()
         },
     }
+}
+
+/// A reader's error text can embed the user path it failed to open, and the
+/// report is retained and shared, so the warning only ever carries a stable
+/// class: the io kind when the chain holds one, a generic class otherwise.
+fn history_read_reason(error: &anyhow::Error) -> &'static str {
+    for cause in error.chain() {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            return match io.kind() {
+                std::io::ErrorKind::NotFound => "history_not_found",
+                std::io::ErrorKind::PermissionDenied => "history_permission_denied",
+                _ => "history_io_error",
+            };
+        }
+    }
+    "history_read_failed"
 }
 
 fn target_status_map(params: &Value, warnings: &mut Vec<Value>) -> BTreeMap<String, String> {
