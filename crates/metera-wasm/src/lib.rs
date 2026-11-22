@@ -86,9 +86,14 @@ mod abi_tests {
     #[test]
     fn abi_consumes_input_and_releases_output() {
         let mut state = State::default();
-        let request = br#"{"protocol":"metera.kernel.v1","operation":"describe","payload":{}}"#;
+        let request = serde_json::to_vec(&serde_json::json!({
+            "protocol": metera_sdk::PROTOCOL,
+            "operation": "describe",
+            "payload": {}
+        }))
+        .unwrap();
         let input = sb_alloc(&mut state, request.len() as u32);
-        state.buffers.get_mut(&input).unwrap()[..request.len()].copy_from_slice(request);
+        state.buffers.get_mut(&input).unwrap()[..request.len()].copy_from_slice(&request);
         let packed = sb_call(&mut state, input, request.len() as u32);
         let output = packed as u32;
         assert_ne!(output, 0);

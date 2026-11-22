@@ -11,7 +11,7 @@ import (
 	"github.com/tetratelabs/wazero/api"
 )
 
-const protocol = "metera.kernel.v1"
+const protocol = "metera.kernel.v2"
 
 var (
 	ErrInvalidModule = errors.New("metera: invalid wasm module")
