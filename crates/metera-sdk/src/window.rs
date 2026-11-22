@@ -26,7 +26,7 @@ pub const MAX_WINDOW_DATES: usize = 256;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WindowDate {
     pub value: String,
-    pub date_key: Option<String>,
+    pub date: Option<String>,
     pub contained: bool,
 }
 
@@ -118,11 +118,11 @@ impl UsageWindow {
             dates: dates
                 .iter()
                 .map(|value| {
-                    let date_key = self.date_key(value);
-                    let contained = date_key.as_deref().is_some_and(|day| self.contains(day));
+                    let date = self.date_key(value);
+                    let contained = date.as_deref().is_some_and(|day| self.contains(day));
                     WindowDate {
                         value: value.clone(),
-                        date_key,
+                        date,
                         contained,
                     }
                 })
@@ -418,11 +418,11 @@ mod tests {
         assert_eq!(projection.start, "2026-07-09");
         assert_eq!(projection.end, "2026-07-15");
         assert_eq!(projection.days, 7);
-        assert_eq!(projection.dates[0].date_key.as_deref(), Some("2026-07-09"));
+        assert_eq!(projection.dates[0].date.as_deref(), Some("2026-07-09"));
         assert!(projection.dates[0].contained);
-        assert_eq!(projection.dates[1].date_key.as_deref(), Some("2026-07-08"));
+        assert_eq!(projection.dates[1].date.as_deref(), Some("2026-07-08"));
         assert!(!projection.dates[1].contained);
-        assert_eq!(projection.dates[2].date_key, None);
+        assert_eq!(projection.dates[2].date, None);
         assert!(!projection.dates[2].contained);
     }
 

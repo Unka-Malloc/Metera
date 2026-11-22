@@ -176,7 +176,7 @@ pub fn normalize(
                         .insert(
                             detail.key.clone(),
                             UsageCounter {
-                                key: detail.key.clone(),
+                                id: detail.key.clone(),
                                 reported: detail.tokens,
                                 counts: value,
                                 models: model_vector(BTreeMap::from([(
@@ -197,7 +197,7 @@ pub fn normalize(
         add_model(&mut models, detail.model.clone(), value)?;
         if has_usage(value) {
             allocations.push(UsageAllocation {
-                counter_key: if detail.coverage == Coverage::Included {
+                counter_id: if detail.coverage == Coverage::Included {
                     "session".to_owned()
                 } else {
                     detail.key.clone()
@@ -216,7 +216,7 @@ pub fn normalize(
     counters.insert(
         "session".to_owned(),
         UsageCounter {
-            key: "session".to_owned(),
+            id: "session".to_owned(),
             reported: session.tokens,
             counts: summary,
             models: model_vector(main_models),
@@ -224,7 +224,7 @@ pub fn normalize(
     );
     if has_usage(remainder) {
         allocations.push(UsageAllocation {
-            counter_key: "session".to_owned(),
+            counter_id: "session".to_owned(),
             model: None,
             counts: remainder,
             first_seen: session.started_at,
@@ -317,7 +317,7 @@ fn counter_map(cursor: &UsageCursor) -> Result<BTreeMap<&str, CounterView>> {
         for (model, counts) in &reading.models {
             add_model(&mut models, model.clone(), *counts)?;
         }
-        if counter.key.is_empty() || result.insert(counter.key.as_str(), reading).is_some() {
+        if counter.id.is_empty() || result.insert(counter.id.as_str(), reading).is_some() {
             return Err(StoreUsageFailure::InconsistentReading);
         }
     }
@@ -380,7 +380,7 @@ pub fn advance(
                     .into_iter()
                     .filter(|(_, counter)| has_usage(counter.counts))
                     .map(|(key, counter)| CounterAdvance {
-                        key: key.to_owned(),
+                        id: key.to_owned(),
                         delta: counter.counts,
                         models: model_vector(counter.models),
                         attribution_gap: false,
@@ -433,7 +433,7 @@ pub fn advance(
         }
         if has_usage(delta) {
             counters.push(CounterAdvance {
-                key: key.to_owned(),
+                id: key.to_owned(),
                 delta,
                 models: model_vector(model_deltas),
                 attribution_gap: redistributed,

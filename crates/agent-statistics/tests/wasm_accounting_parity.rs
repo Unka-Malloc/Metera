@@ -66,7 +66,7 @@ fn session(input: u64, output: u64) -> SessionUsage {
             counts,
         }],
         counters: vec![UsageCounter {
-            key: "session".to_owned(),
+            id: "session".to_owned(),
             reported: ReportedTokens {
                 input: Some(input),
                 output: Some(output),
