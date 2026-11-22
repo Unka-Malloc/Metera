@@ -2,25 +2,77 @@ pub use acop_usage_core::{InputAccounting, ReportedTokens};
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+/// The name positions the published `metera.kernel.v1` vocabulary gave the
+/// fields the current schema renamed. The counter name mirrored the acop
+/// usage-detail identity field, so its spelling is read back from that wire
+/// vocabulary instead of declared again here; the allocation and day
+/// positions compound it with their own prefixes.
+pub(crate) struct V1Names {
+    pub(crate) counter: String,
+    pub(crate) allocation: String,
+    pub(crate) date: String,
+}
+
+pub(crate) fn v1_names() -> &'static V1Names {
+    static NAMES: OnceLock<V1Names> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let probe = "metera-v1-name-position-probe";
+        let counter = serde_json::to_value(acop_usage_core::UsageDetail {
+            key: probe.to_owned(),
+            model: None,
+            task: String::new(),
+            first_seen: 0.0,
+            last_seen: 0.0,
+            time_inferred: false,
+            tokens: ReportedTokens::default(),
+            requests: None,
+            coverage: acop_usage_core::Coverage::Included,
+        })
+        .ok()
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|object| {
+            object
+                .iter()
+                .find_map(|(name, value)| (value.as_str() == Some(probe)).then(|| name.clone()))
+        })
+        .unwrap_or_default();
+        let mut titled = counter.clone();
+        if let Some(first) = titled.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        V1Names {
+            allocation: format!("counter{titled}"),
+            date: format!("date{titled}"),
+            counter,
+        }
+    })
+}
 
 /// Resolve the wire position a renamed name field occupies. Payloads
 /// serialized under the published `metera.kernel.v1` vocabulary carried the
 /// counter, allocation and day names under positions the current schema no
-/// longer claims, so a stored v1 value arrives with exactly one field the
-/// schema does not recognize holding that name. Anything else keeps the
-/// strict shape: extras alongside the declared name, several unrecognized
-/// fields and non-string stand-ins are all refusals.
+/// longer claims, so a stored v1 value arrives with exactly one unrecognized
+/// field — the documented v1 `alias` for that position — holding the name.
+/// Anything else keeps the strict shape: extras alongside the declared name,
+/// several unrecognized fields, an unrelated unrecognized spelling and
+/// non-string stand-ins are all refusals.
 pub(crate) fn legacy_name<E: serde::de::Error>(
     name: Option<String>,
     rest: BTreeMap<String, Value>,
     expected: &'static [&'static str],
+    alias: &str,
 ) -> Result<Option<String>, E> {
     match (name, rest.len()) {
         (Some(name), 0) => Ok(Some(name)),
         (None, 0) => Ok(None),
         (None, 1) => match rest.into_iter().next() {
-            Some((_, Value::String(name))) => Ok(Some(name)),
-            Some((_, Value::Null)) => Ok(None),
+            Some((field, Value::String(name))) if !alias.is_empty() && field == alias => {
+                Ok(Some(name))
+            }
+            Some((field, Value::Null)) if !alias.is_empty() && field == alias => Ok(None),
             Some((field, _)) => Err(E::unknown_field(&field, expected)),
             None => unreachable!(),
         },
@@ -70,8 +122,13 @@ impl<'de> Deserialize<'de> for UsageCounter {
             rest: BTreeMap<String, Value>,
         }
         let wire = Wire::deserialize(deserializer)?;
-        let id = legacy_name(wire.id, wire.rest, &["id", "reported", "counts", "models"])?
-            .ok_or_else(|| D::Error::missing_field("id"))?;
+        let id = legacy_name(
+            wire.id,
+            wire.rest,
+            &["id", "reported", "counts", "models"],
+            &v1_names().counter,
+        )?
+        .ok_or_else(|| D::Error::missing_field("id"))?;
         Ok(Self {
             id,
             reported: wire.reported,
@@ -118,6 +175,7 @@ impl<'de> Deserialize<'de> for UsageAllocation {
                 "lastSeen",
                 "timeInferred",
             ],
+            &v1_names().allocation,
         )?
         .ok_or_else(|| D::Error::missing_field("counterId"))?;
         Ok(Self {
@@ -233,6 +291,7 @@ impl<'de> Deserialize<'de> for CounterAdvance {
             wire.id,
             wire.rest,
             &["id", "delta", "models", "attributionGap"],
+            &v1_names().counter,
         )?
         .ok_or_else(|| D::Error::missing_field("id"))?;
         Ok(Self {
@@ -265,3 +324,133 @@ impl std::fmt::Display for StoreUsageFailure {
 }
 
 impl std::error::Error for StoreUsageFailure {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn renamed(mut object: serde_json::Map<String, Value>, from: &str, to: &str) -> Value {
+        let name = object.remove(from).unwrap();
+        object.insert(to.to_owned(), name);
+        Value::Object(object)
+    }
+
+    #[test]
+    fn the_documented_v1_name_positions_are_read_back() {
+        let names = v1_names();
+        assert!(!names.counter.is_empty());
+        let counter: UsageCounter = serde_json::from_value(renamed(
+            serde_json::to_value(json!({
+                "id": "counter-a",
+                "reported": {},
+                "counts": {},
+                "models": []
+            }))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone(),
+            "id",
+            &names.counter,
+        ))
+        .unwrap();
+        assert_eq!(counter.id, "counter-a");
+        let allocation: UsageAllocation = serde_json::from_value(renamed(
+            serde_json::to_value(json!({
+                "counterId": "counter-a",
+                "counts": {},
+                "firstSeen": 0.0,
+                "lastSeen": 1.0,
+                "timeInferred": false
+            }))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone(),
+            "counterId",
+            &names.allocation,
+        ))
+        .unwrap();
+        assert_eq!(allocation.counter_id, "counter-a");
+        let advance: CounterAdvance = serde_json::from_value(renamed(
+            serde_json::to_value(json!({
+                "id": "counter-a",
+                "delta": {},
+                "models": [],
+                "attributionGap": false
+            }))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone(),
+            "id",
+            &names.counter,
+        ))
+        .unwrap();
+        assert_eq!(advance.id, "counter-a");
+        let date: crate::window::WindowDate = serde_json::from_value(renamed(
+            serde_json::to_value(json!({
+                "value": "2026-07-15T00:00:00Z",
+                "date": "2026-07-15",
+                "contained": true
+            }))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone(),
+            "date",
+            &names.date,
+        ))
+        .unwrap();
+        assert_eq!(date.date.as_deref(), Some("2026-07-15"));
+    }
+
+    #[test]
+    fn unrelated_v1_position_spellings_are_refused() {
+        for body in [
+            json!({
+                "counterLabel": "counter-a",
+                "reported": {},
+                "counts": {},
+                "models": []
+            }),
+            json!({
+                "counterName": "counter-a",
+                "counts": {},
+                "firstSeen": 0.0,
+                "lastSeen": 1.0,
+                "timeInferred": false
+            }),
+        ] {
+            assert!(serde_json::from_value::<UsageCounter>(body.clone()).is_err());
+            assert!(serde_json::from_value::<UsageAllocation>(body).is_err());
+        }
+        assert!(
+            serde_json::from_value::<CounterAdvance>(json!({
+                "counterLabel": "counter-a",
+                "delta": {},
+                "models": [],
+                "attributionGap": false
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<crate::window::WindowDate>(json!({
+                "value": "2026-07-15T00:00:00Z",
+                "dayName": "2026-07-15",
+                "contained": true
+            }))
+            .is_err()
+        );
+        // A single unrecognized null field does not satisfy a position either.
+        assert!(
+            serde_json::from_value::<crate::window::WindowDate>(json!({
+                "value": "2026-07-15T00:00:00Z",
+                "dayName": null,
+                "contained": true
+            }))
+            .is_err()
+        );
+    }
+}

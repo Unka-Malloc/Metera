@@ -156,6 +156,21 @@ fn a_cursor_serialized_under_the_v1_vocabulary_still_advances() {
         "payload": {"series": [{"previous": forged, "current": current, "countInitial": false}]}
     }));
     assert_eq!(response["error"]["code"], "invalid_payload");
+    // A lone unrelated name field is not the documented v1 position: it is
+    // refused instead of silently taking over the counter identity.
+    let mut unrelated =
+        serde_json::to_value(metera_sdk::store::UsageCursor::from(&session(100, 10))).unwrap();
+    for counter in unrelated["counters"].as_array_mut().unwrap() {
+        let object = counter.as_object_mut().unwrap();
+        let id = object.remove("id").unwrap();
+        object.insert("counterLabel".to_owned(), id);
+    }
+    let response = call(json!({
+        "protocol": PROTOCOL,
+        "operation": "store.advance",
+        "payload": {"series": [{"previous": unrelated, "current": current, "countInitial": false}]}
+    }));
+    assert_eq!(response["error"]["code"], "invalid_payload");
 }
 
 #[test]
