@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_payload_cannot_name_the_account_or_its_credential() {
-        for key in [
+        for field_name in [
             "account",
             "accountId",
             "account_ref",
@@ -268,8 +268,8 @@ mod tests {
         ] {
             let payload = serde_json::json!({ "balance": { field_name: "elsewhere" } });
             let field = self_asserted_account_field(&payload)
-                .unwrap_or_else(|| panic!("{key} must be reported"));
-            assert!(field.contains(key));
+                .unwrap_or_else(|| panic!("{field_name} must be reported"));
+            assert!(field.contains(field_name));
         }
         let clean = serde_json::json!({ "plan": "pro", "balance": { "remaining": "5" } });
         assert!(self_asserted_account_field(&clean).is_none());
