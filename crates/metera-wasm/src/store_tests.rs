@@ -153,7 +153,7 @@ fn main_redistribution_does_not_erase_proven_auxiliary_attribution() {
     );
     assert!(result.attribution_gap);
     assert_eq!(result.counters.len(), 1);
-    assert_eq!(result.counters[0].key, source.details[0].key);
+    assert_eq!(result.counters[0].id, source.details[0].key);
     assert_eq!(result.counters[0].delta, known(5, 0));
     assert!(!result.counters[0].attribution_gap);
 }
@@ -427,7 +427,7 @@ fn allocations_preserve_source_time_bounds_without_choosing_a_calendar_day() {
         result.allocations,
         vec![
             UsageAllocation {
-                counter_key: source.details[0].key.clone(),
+                counter_id: source.details[0].key.clone(),
                 model: Some("auxiliary-model".to_owned()),
                 counts: known(20, 5),
                 first_seen: 90_000.0,
@@ -435,7 +435,7 @@ fn allocations_preserve_source_time_bounds_without_choosing_a_calendar_day() {
                 time_inferred: false,
             },
             UsageAllocation {
-                counter_key: "session".to_owned(),
+                counter_id: "session".to_owned(),
                 model: None,
                 counts: known(100, 10),
                 first_seen: 100.0,

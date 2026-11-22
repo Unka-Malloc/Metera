@@ -21,7 +21,7 @@ pub struct ModelCounts {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UsageCounter {
-    pub key: String,
+    pub id: String,
     pub reported: ReportedTokens,
     pub counts: Counts,
     pub models: Vec<ModelCounts>,
@@ -30,7 +30,7 @@ pub struct UsageCounter {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UsageAllocation {
-    pub counter_key: String,
+    pub counter_id: String,
     pub model: Option<String>,
     pub counts: Counts,
     pub first_seen: f64,
@@ -117,7 +117,7 @@ pub struct UsageAdvance {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CounterAdvance {
-    pub key: String,
+    pub id: String,
     pub delta: Counts,
     pub models: Vec<ModelCounts>,
     pub attribution_gap: bool,
