@@ -42,8 +42,12 @@ impl<'de> Deserialize<'de> for WindowDate {
             rest: BTreeMap<String, Value>,
         }
         let wire = Wire::deserialize(deserializer)?;
-        let date =
-            crate::store::legacy_name(wire.date, wire.rest, &["value", "date", "contained"])?;
+        let date = crate::store::legacy_name(
+            wire.date,
+            wire.rest,
+            &["value", "date", "contained"],
+            &crate::store::v1_names().date,
+        )?;
         Ok(Self {
             value: wire.value,
             date,
