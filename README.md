@@ -10,7 +10,7 @@ and the journal engine that measures and keeps them.
 | `collection-store` | Where does local state live? Bounded, atomically written JSON collection documents under the portable client-state directory. |
 | `agent-statistics` | What does the history say? The usage journal, incremental projection, windowing, attribution, retained-report persistence, trace/turn attribution summaries, request counters and their Prometheus exposition; product knowledge arrives through the `StatisticsHost` port. |
 | `acop-usage-source` | What did an agent spend? Read-only agent-side token counters projected from ACOP transcripts and stores into usage payloads for a `SourceBinding`; the caller supplies epoch and scope. |
-| `metera-sdk` | How does a host run the shared kernel? Rust host SDK that loads the bundled Metera WebAssembly usage kernel and calls its `metera.kernel.v1` store operations. |
+| `metera-sdk` | How does a host run the shared kernel? Rust host SDK that loads the bundled Metera WebAssembly usage kernel and calls its `metera.kernel.v2` store operations. |
 | `metera-wasm` | The WebAssembly usage kernel itself (not published). `scripts/build-kernel.sh` builds it reproducibly into the tracked `crates/metera-sdk/wasm/metera.wasm`; `sdk/go` is the Go host for the same kernel. |
 
 The detector crates are boundary layers: they open no connections, store no
@@ -75,7 +75,7 @@ no routing policy and no payload content.
 ## Kernel parity
 
 The WebAssembly kernel is the same accounting rule a Rust host runs, exposed
-over `metera.kernel.v1`. `window.project` returns the local calendar day and
+over `metera.kernel.v2`. `window.project` returns the local calendar day and
 window decision for each timestamp; `store.normalize` and `store.advance`
 return the normalized session reading and its deduction. The calendar rule
 lives in `metera-sdk` and `agent-statistics` re-exports it, so both sides share

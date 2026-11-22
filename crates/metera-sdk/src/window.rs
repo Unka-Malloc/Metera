@@ -6,7 +6,7 @@
 //! kernel exposes it as `window.project`, so a non-Rust host reaches the same
 //! decision without re-implementing it.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use time::{Date, Duration, Month, OffsetDateTime, format_description::well_known::Rfc3339};
@@ -22,12 +22,34 @@ pub const MAX_WINDOW_DATES: usize = 256;
 
 /// One request-time decision: the local calendar day a value belongs to, and
 /// whether that day is inside the requested window.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WindowDate {
     pub value: String,
     pub date: Option<String>,
     pub contained: bool,
+}
+
+impl<'de> Deserialize<'de> for WindowDate {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Wire {
+            value: String,
+            date: Option<String>,
+            contained: bool,
+            #[serde(flatten)]
+            rest: BTreeMap<String, Value>,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        let date =
+            crate::store::legacy_name(wire.date, wire.rest, &["value", "date", "contained"])?;
+        Ok(Self {
+            value: wire.value,
+            date,
+            contained: wire.contained,
+        })
+    }
 }
 
 /// The complete, serializable result of one window decision.

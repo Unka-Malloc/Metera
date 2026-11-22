@@ -1,4 +1,4 @@
-pub const PROTOCOL: &str = "metera.kernel.v1";
+pub const PROTOCOL: &str = "metera.kernel.v2";
 pub mod attribution;
 pub mod dimensions;
 pub mod store;

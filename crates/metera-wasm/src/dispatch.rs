@@ -81,7 +81,8 @@ impl Kernel {
             Err(code) => json!({"protocol": PROTOCOL, "error": {"code": code}}),
         };
         serde_json::to_vec(&body).unwrap_or_else(|_| {
-            b"{\"protocol\":\"metera.kernel.v1\",\"error\":{\"code\":\"encoding_failed\"}}".to_vec()
+            format!("{{\"protocol\":\"{PROTOCOL}\",\"error\":{{\"code\":\"encoding_failed\"}}}}")
+                .into_bytes()
         })
     }
 
