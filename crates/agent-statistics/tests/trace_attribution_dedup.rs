@@ -79,7 +79,10 @@ fn multi_hop_route_attribution_deduplicates_once() {
     let store = TraceAttributionStore::new(CollectionStore::new(root.clone()).unwrap());
     let hops = [
         ("metera.client", source("client:metera", "metera.client")),
-        ("gateway.example", source("gateway:example", "gateway.example")),
+        (
+            "gateway.example",
+            source("gateway:example", "gateway.example"),
+        ),
         (
             "provider.example",
             source("provider:example", "provider.example"),

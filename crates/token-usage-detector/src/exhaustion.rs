@@ -326,7 +326,10 @@ impl ExhaustionSignal {
     /// Map a transport `failureClass` and its `retryAfterMs` into this
     /// vocabulary. Model overload and expired credentials are not exhaustion
     /// and map to `None`.
-    pub fn from_refusal_failure_class(failure_class: &str, retry_after_ms: Option<u64>) -> Option<Self> {
+    pub fn from_refusal_failure_class(
+        failure_class: &str,
+        retry_after_ms: Option<u64>,
+    ) -> Option<Self> {
         match failure_class {
             "quota_exhausted" => Some(Self::QuotaExhausted { retry_after_ms }),
             "rate_limited" => Some(Self::RateLimited {
@@ -493,7 +496,10 @@ mod tests {
         assert_eq!(rate.recovery(), RecoveryAction::RetryAfterRecovery);
 
         for class in ["model_overloaded", "auth_expired", "not_a_class"] {
-            assert_eq!(ExhaustionSignal::from_refusal_failure_class(class, None), None);
+            assert_eq!(
+                ExhaustionSignal::from_refusal_failure_class(class, None),
+                None
+            );
         }
     }
 

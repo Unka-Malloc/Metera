@@ -89,8 +89,16 @@ match mapping.normalize(&payload, &binding, observed_at)? {
   (`normalize` returns `Ok(None)`); an empty fact list refuses to bind
   (`bind` returns an error).
 - A zero remainder is a `BalanceWindowDepleted` cycle signal, not a transient
-  rate limit. `refusal_failure_class()` maps it to `quota_exhausted` for consumers of the
-  four-class refusal vocabulary; `from_refusal_failure_class()` maps a refusal back into the same
-  vocabulary.
+  rate limit. `refusal_failure_class()` maps it to `quota_exhausted` for
+  consumers of the four-class refusal vocabulary; `from_refusal_failure_class()`
+  maps a transport refusal back to an exhaustion signal when applicable.
 - `agent-statistics` owns accounting below the boundary; the detectors
   own validation above it — don't let either grow the other's job.
+
+## Publishing a workspace crate
+
+Push a `<crate>-v<version>` tag, or select the existing tag in the **Publish**
+workflow's `tag` input. The read-only jobs verify the tagged workspace, package
+the crate and test the detector on Rust 1.85. Only the `release` job environment
+grants publishing identity, after the tested commit and crate version match the
+tag and the commit is confirmed to be on the default branch's history.

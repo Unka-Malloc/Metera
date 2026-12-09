@@ -5,7 +5,7 @@
 # the same bytes and no host path or user name reaches the kernel. Requires
 # Docker (amd64 emulation on ARM hosts).
 set -euo pipefail
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 # rust:1.95.0-bookworm, the linux/amd64 image manifest of index
@@ -23,10 +23,11 @@ cache=target/kernel-build
 mkdir -p "$cache"
 sep=$(printf '\037')
 rustflags="--remap-path-prefix=/build/cargo=/_build/cargo${sep}--remap-path-prefix=/src/Metera=/_build/metera"
+# The distributed module needs its ABI exports, not Rust's internal symbol names.
 docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
     -v "$root:/src/Metera:ro" -v "$root/$cache:/build" --workdir /src/Metera \
     --env HOME=/build --env CARGO_HOME=/build/cargo --env CARGO_TARGET_DIR=/build/target \
-    --env "CARGO_ENCODED_RUSTFLAGS=$rustflags" \
+    --env "CARGO_ENCODED_RUSTFLAGS=$rustflags" --env CARGO_PROFILE_RELEASE_STRIP=symbols \
     "$image" \
     sh -c 'cargo +1.95.0 build --release --locked --target wasm32-unknown-unknown -p metera-wasm &&
         cp /build/target/wasm32-unknown-unknown/release/metera_wasm.wasm /build/metera.wasm'

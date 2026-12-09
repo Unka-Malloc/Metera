@@ -1,25 +1,70 @@
 name: Publish
 
-# Runs the default-branch copy of this file after Verify succeeds for a pushed
-# `<crate>-v<version>` tag, so a tagged commit can never supply the workflow
-# that receives the crates.io trusted-publishing identity.
 on:
-  workflow_run:
-    workflows: [Verify]
-    types: [completed]
+  push:
+    tags: ["*-v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing crate release tag
+        required: true
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: publish-${{ github.event.workflow_run.head_branch }}
+  group: publish-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: "1.95.0"
+          components: rustfmt, clippy
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: sdk/go/go.mod
+          cache: false
+      - name: Verify
+        run: ./scripts/verify.sh
+      - name: Package the tagged crate
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: cargo package --locked -p "${TAG%-v*}"
+
+  msrv-detector:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: "1.85"
+      - run: cargo test -p token-usage-detector --locked
+
   publish:
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      contains(github.event.workflow_run.head_branch, '-v')
+    needs: [verify, msrv-detector]
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -37,27 +82,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/publish"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
       - name: Bind the tag to reviewed default-branch source
         id: crate
         working-directory: ${{ runner.temp }}/publish
         env:
-          TAG: ${{ github.event.workflow_run.head_branch }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          VERIFIED_SHA: ${{ needs.verify.outputs.sha }}
+          MSRV_SHA: ${{ needs.msrv-detector.outputs.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RUSTUP_TOOLCHAIN: 1.95.0
           CARGO_HOME: ${{ runner.temp }}/cargo-home
         run: |
           set -euo pipefail
-          case "$TAG" in
-            *[!A-Za-z0-9._-]*) echo "::error::unexpected tag name"; exit 1 ;;
-          esac
+          [[ "$TAG" =~ ^[A-Za-z0-9_-]+-v[0-9][A-Za-z0-9.+-]*$ ]] || { echo "::error::unexpected tag name"; exit 1; }
           repo="$GITHUB_WORKSPACE"
           git -C "$repo" fetch --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
-          test "$(git -C "$repo" rev-parse "refs/tags/$TAG^{commit}")" = "$SHA"
-          git -C "$repo" merge-base --is-ancestor "$SHA" "refs/remotes/origin/$DEFAULT_BRANCH"
+          sha="$(git -C "$repo" rev-parse HEAD)"
+          test "$sha" = "$(git -C "$repo" rev-parse "refs/tags/$TAG^{commit}")"
+          test "$sha" = "$VERIFIED_SHA"
+          test "$sha" = "$MSRV_SHA"
+          git -C "$repo" merge-base --is-ancestor "$sha" "refs/remotes/origin/$DEFAULT_BRANCH"
           crate="${TAG%-v*}"
           version="${TAG##*-v}"
           actual="$(cargo metadata --no-deps --format-version 1 --manifest-path "$repo/Cargo.toml" | jq -r --arg c "$crate" '.packages[] | select(.name == $c) | .version')"

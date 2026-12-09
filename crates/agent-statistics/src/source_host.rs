@@ -984,7 +984,11 @@ mod tests {
                 .expect("tables");
             rows.map(|row| row.expect("table name")).collect()
         };
-        for table in ["usage_source_events", "usage_source_facts", "usage_source_cursors"] {
+        for table in [
+            "usage_source_events",
+            "usage_source_facts",
+            "usage_source_cursors",
+        ] {
             assert!(
                 tables.iter().any(|name| name == table),
                 "the ledger must hold {table}: {tables:?}"
