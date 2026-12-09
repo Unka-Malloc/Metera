@@ -224,7 +224,7 @@ impl ReadCheckpoint {
             return None;
         }
         let mut prefix_digest = [0u8; 32];
-        for (index, pair) in digest.as_bytes().chunks_exact(2).enumerate() {
+        for (index, pair) in digest.as_bytes().as_chunks::<2>().0.iter().enumerate() {
             let text = std::str::from_utf8(pair).ok()?;
             prefix_digest[index] = u8::from_str_radix(text, 16).ok()?;
         }

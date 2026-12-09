@@ -3,11 +3,11 @@
 //! `agent-statistics` owns the generic machinery behind a host's local token
 //! usage reporting: the usage journal, the incremental projection, windowing,
 //! attribution, retained-report persistence, the usage-source host composition,
-//! model-identity projection and private request counters.
+//! model-identity projection and private request counters. [`resource`] samples
+//! selected processes; [`devin_usage`] projects a local SQLite session store.
 //! Product knowledge — which agents carry usage capability and how one agent's
 //! history reads — arrives through the installed [`host::StatisticsHost`] port;
-//! per-agent readers that need no product infrastructure live in host adapters and are
-//! consumed from there.
+//! the host may delegate local measurement to these collectors.
 
 pub mod attribution;
 mod command;
@@ -16,6 +16,7 @@ mod params;
 pub mod registry;
 
 pub mod contract;
+pub mod devin_usage;
 pub mod dimensions;
 pub mod export;
 pub mod gateway;
@@ -24,6 +25,7 @@ pub mod incremental;
 pub mod journal;
 pub mod normalize;
 pub mod persistence;
+pub mod resource;
 pub mod source_host;
 pub mod trace;
 pub mod transcript;

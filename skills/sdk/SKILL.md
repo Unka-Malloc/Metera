@@ -6,7 +6,8 @@ description: Embed the statistics detectors and registry in a Rust host — boun
 # agent-statistics SDK mode
 
 Embed `token-usage-detector`, `balance-detector` and `agent-statistics`.
-No sidecar exists — the detectors are boundary layers, not clients.
+The detectors are boundary layers, not clients. Local measurement and
+persistence belong to `agent-statistics`.
 
 ## When to use
 
@@ -60,6 +61,21 @@ match mapping.normalize(&payload, &binding, observed_at)? {
     }
 }
 ```
+
+## Native local collectors
+
+- `agent_statistics::resource::scan_with_discovery(params, discover)` emits
+  the schema-v1 host, client and agent resource report. Discovery supplies
+  `{"candidates": [...]}`; explicit `targets` or `targetsJson` bypass it,
+  including `[]`. Supply `clientPid` for independent client attribution and
+  `processes` to inject snapshots. `resource::scan(params)` uses the installed
+  statistics host's catalog if targets are absent.
+- `agent_statistics::devin_usage::summarize_devin(params, default_home,
+  window, warnings)` reads the native session database read-only. `homeDir`
+  overrides the supplied home resolver; `summarize_devin_sessions_db` accepts
+  an explicit source path. `devin-usage-cache.sqlite3` lives in the client
+  state root and holds the source watermark and daily/model rollups. An absent
+  source is unavailable; a failed sync returns `devin_usage_sync_failed`.
 
 ## Rules that keep the contract
 
