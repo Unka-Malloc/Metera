@@ -72,6 +72,28 @@ through the tracked kernel and through the native statistics adapter. The
 kernel stays a metrics/detector boundary: no product-specific dimension names,
 no routing policy and no payload content.
 
+## Cross-layer read-only probes and `/metrics`
+
+`agent_statistics::probe` is the unidirectional observability seam for
+Silverboom components above Metera (A4AA, Nomosica, Telostate, Fairliny and
+similar hosts). A component supplies a `ReadOnlyProbe` or atomically
+materializes a versioned `ProbeSnapshot` JSON document for `SnapshotFileProbe`;
+`ProbeTarget` binds the component and instance identity the host already knows,
+so the snapshot cannot attach itself to another component. The trait has no
+write, flush, repair or cursor-advance method, and the file probe performs only
+metadata/read operations on the exposed snapshot — Metera does not open or
+mutate upstream business-state stores.
+
+A pull carries exact-decimal token counters, remaining-balance gauges and
+process resource counters. Failed or unknown readings stay absent rather than
+becoming zero. `probe::exposition` renders the immutable `ProbeCollection` as
+Prometheus text; `probe::exposition_renderer` adapts a collector directly to
+`metrics_endpoint::MetricsEndpoint`, a dependency-free loopback-capable HTTP
+listener that serves only `GET`/`HEAD` on `/metrics` and refuses mutation
+methods and every other path. The scrape text can contain operational source
+and scope labels, so the host should keep it on loopback or behind its own
+authenticated access boundary.
+
 ## Kernel parity
 
 The WebAssembly kernel is the same accounting rule a Rust host runs, exposed

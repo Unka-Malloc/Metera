@@ -498,7 +498,8 @@ pub struct UsageJournal {
     ledger: Ledger,
     /// The last retention sweep's timestamp: a long-lived journal sweeps
     /// again only after [`SWEEP_INTERVAL_MS`] has elapsed. Interior because
-    /// read paths sweep too, and they borrow the journal immutably.
+    /// mutating entries borrow the journal immutably before beginning their
+    /// own write transaction.
     last_sweep_ms: Cell<i64>,
 }
 

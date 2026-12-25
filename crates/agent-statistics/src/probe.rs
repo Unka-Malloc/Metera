@@ -9,6 +9,9 @@
 //! cursor-advance method. Metera never opens an upstream business-state store
 //! through this API and never sends a mutation back across the layer boundary;
 //! the probe implementation is the component's own read-only adapter.
+//! [`SnapshotFileProbe`] is the dependency-free transport shape: upstream code
+//! atomically materializes a versioned JSON snapshot, while Metera only opens
+//! that snapshot for reading.
 //!
 //! The same collection renders as Prometheus/OpenMetrics text for a host's
 //! read-only `/metrics` route. Exact decimal text is preserved end to end —
@@ -20,11 +23,14 @@ use crate::gateway::UsageDocument;
 use crate::journal::{FactPage, MAX_FACT_PAGE, MeteringFact};
 use crate::resource::{TargetCandidate, TargetMatcher, filtered_process_snapshots};
 use crate::source_host::UsageSourceHost;
-use crate::usage_ledger::LedgerResult;
+use crate::usage_ledger::{LedgerError, LedgerResult};
 use serde::{Deserialize, Serialize, de};
 use std::collections::BTreeSet;
 use std::fmt;
+use std::fs::OpenOptions;
+use std::io::Read as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -44,6 +50,19 @@ pub const MAX_READING_SERIES: usize = 128;
 
 /// The longest component, instance or label-carried identity accepted.
 pub const MAX_IDENTITY_BYTES: usize = 128;
+
+/// The wire version of one component's serialized snapshot document.
+pub const PROBE_SNAPSHOT_SCHEMA_VERSION: u64 = 1;
+
+/// The largest serialized component snapshot a file probe reads. At the
+/// series and identity bounds a valid document is far smaller; the spare head
+/// room exists for schema evolution, not for carrying ledger detail.
+pub const MAX_PROBE_SNAPSHOT_BYTES: u64 = 256 * 1024;
+
+/// The most fact pages a read-only projection follows. This matches the fact
+/// ceiling the Prometheus projection itself enforces; a source that keeps
+/// returning cursors past it is failed rather than allowed to pin a scrape.
+pub const MAX_FACT_SCAN_PAGES: usize = export::MAX_EXPORT_FACTS.div_ceil(MAX_FACT_PAGE);
 
 /// An exact decimal in a probe reading.
 ///
@@ -207,6 +226,57 @@ pub struct ProbeReading {
     pub process: ProcessResources,
 }
 
+/// One component's versioned serialized snapshot.
+///
+/// The document deliberately has no component, instance, account, scope or
+/// store identity outside the measurement labels themselves. The collector's
+/// [`ProbeTarget`] binding remains the identity authority when a snapshot is
+/// pulled through a file or another host-selected transport.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProbeSnapshot {
+    pub schema_version: u64,
+    pub reading: ProbeReading,
+}
+
+impl ProbeSnapshot {
+    pub fn new(reading: ProbeReading) -> Self {
+        Self {
+            schema_version: PROBE_SNAPSHOT_SCHEMA_VERSION,
+            reading,
+        }
+    }
+
+    /// Validate the serialized boundary shape before it enters a collection.
+    pub fn validate(&self) -> Result<(), ProbeError> {
+        if self.schema_version != PROBE_SNAPSHOT_SCHEMA_VERSION {
+            return Err(ProbeError::permanent(
+                "probe_schema_unsupported",
+                format!("snapshot schema version must be {PROBE_SNAPSHOT_SCHEMA_VERSION}"),
+            ));
+        }
+        validate_reading(&self.reading)
+    }
+
+    /// Decode and validate one bounded JSON document.
+    pub fn parse_json(bytes: &[u8]) -> Result<Self, ProbeError> {
+        if bytes.len() as u64 > MAX_PROBE_SNAPSHOT_BYTES {
+            return Err(ProbeError::permanent(
+                "probe_snapshot_too_large",
+                format!("snapshot exceeds {MAX_PROBE_SNAPSHOT_BYTES} bytes"),
+            ));
+        }
+        let snapshot: Self = serde_json::from_slice(bytes).map_err(|_| {
+            ProbeError::permanent(
+                "probe_snapshot_invalid",
+                "snapshot is not the documented probe JSON shape",
+            )
+        })?;
+        snapshot.validate()?;
+        Ok(snapshot)
+    }
+}
+
 /// A bounded probe failure. Error detail is for the host's diagnostics; the
 /// metrics surface publishes only health, never error text as a label.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -260,7 +330,10 @@ impl std::error::Error for ProbeError {}
 /// a cursor in that state as a consequence of observation. Metera keeps the
 /// dependency direction one way by knowing nothing about the implementation —
 /// and the method set gives the collector no reverse mutation operation to
-/// invoke.
+/// invoke. Collection is synchronous, so implementations must complete
+/// promptly; cross-process or failure-isolated transports should
+/// pre-materialize a [`SnapshotFileProbe`] document rather than block a scrape
+/// on live upstream work.
 pub trait ReadOnlyProbe: Send + Sync {
     fn read(&self) -> Result<ProbeReading, ProbeError>;
 }
@@ -300,6 +373,74 @@ impl ReadOnlyProbe for StaticProbe {
     fn read(&self) -> Result<ProbeReading, ProbeError> {
         Ok(self.reading.clone())
     }
+}
+
+/// Pull one upstream component's versioned JSON snapshot from a file.
+///
+/// This is the strictest cross-layer store boundary: Metera never opens the
+/// component's live business-state store at all. The component atomically
+/// materializes a [`ProbeSnapshot`] — write a temporary file in the same
+/// directory, then rename it — and this probe performs only metadata and read
+/// operations on the snapshot path. A partially written or malformed snapshot
+/// fails that component's pull; it never becomes zero usage.
+///
+/// The path is host configuration, not payload input. Errors intentionally do
+/// not repeat the path, so a serialized observability outcome cannot disclose
+/// the host's filesystem layout.
+#[derive(Clone, Debug)]
+pub struct SnapshotFileProbe {
+    path: PathBuf,
+}
+
+impl SnapshotFileProbe {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl ReadOnlyProbe for SnapshotFileProbe {
+    fn read(&self) -> Result<ProbeReading, ProbeError> {
+        let unavailable = || {
+            ProbeError::new(
+                "probe_snapshot_unavailable",
+                "the upstream snapshot could not be read",
+            )
+        };
+        let mut file = open_snapshot_readonly(&self.path).map_err(|_| unavailable())?;
+        let metadata = file.metadata().map_err(|_| unavailable())?;
+        if !metadata.is_file() {
+            return Err(ProbeError::permanent(
+                "probe_snapshot_invalid",
+                "the upstream snapshot path is not a regular file",
+            ));
+        }
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(MAX_PROBE_SNAPSHOT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| unavailable())?;
+        Ok(ProbeSnapshot::parse_json(&bytes)?.reading)
+    }
+}
+
+/// Open a snapshot with read-only flags only. On the primary Unix platforms the
+/// open is also non-blocking and refuses a final-component symlink, so a race
+/// that swaps the snapshot for a FIFO cannot pin a scrape and the final path
+/// component cannot redirect the reader. Writes are never requested on any
+/// platform.
+fn open_snapshot_readonly(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    options.open(path)
 }
 
 /// Process resource probe backed by Metera's platform read-only process
@@ -584,7 +725,7 @@ impl ProbeCollection {
             }
             match (&outcome.reading, &outcome.error) {
                 (Some(reading), None) if outcome.ok => validate_reading(reading)?,
-                (None, Some(_)) if !outcome.ok => {}
+                (None, Some(error)) if !outcome.ok => validate_error(error)?,
                 _ => {
                     return Err(ProbeError::invalid(
                         "an outcome is either ok with a reading or failed with an error",
@@ -683,6 +824,21 @@ impl ProbeCollector {
             outcomes,
         }
     }
+}
+
+fn validate_error(error: &ProbeError) -> Result<(), ProbeError> {
+    if error.code.trim().is_empty()
+        || error.code.len() > 64
+        || error.message.len() > 240
+        || error
+            .code
+            .chars()
+            .chain(error.message.chars())
+            .any(char::is_control)
+    {
+        return Err(ProbeError::invalid("probe error shape is invalid"));
+    }
+    Ok(())
 }
 
 fn validate_reading(reading: &ProbeReading) -> Result<(), ProbeError> {
@@ -1027,6 +1183,13 @@ fn write_process_family(
     })
 }
 
+/// The renderer a [`crate::metrics_endpoint::MetricsEndpoint`] serves for one
+/// probe collector. Each scrape performs a fresh read-only pull; the renderer
+/// owns no mutable cursors or upstream state.
+pub fn exposition_renderer(probes: ProbeCollector) -> impl Fn() -> String + Send + Sync + 'static {
+    move || exposition(&probes.collect())
+}
+
 /// Remove the OpenMetrics terminator so two generated sections can form one
 /// scrape document. Inputs produced by this crate always end in `# EOF`.
 fn without_terminator(text: &str) -> &str {
@@ -1085,7 +1248,7 @@ pub fn read_facts_read_only(
     mut visit: impl FnMut(&MeteringFact),
 ) -> LedgerResult<()> {
     let mut cursor = None;
-    loop {
+    for _ in 0..MAX_FACT_SCAN_PAGES {
         let page = source.read_fact_page(cursor.as_deref(), MAX_FACT_PAGE)?;
         for fact in &page.facts {
             visit(fact);
@@ -1095,6 +1258,10 @@ pub fn read_facts_read_only(
             return Ok(());
         }
     }
+    Err(LedgerError::refused(
+        "usage-probe",
+        "usage_probe_fact_scan_unbounded",
+    ))
 }
 
 #[cfg(test)]
@@ -1141,6 +1308,180 @@ mod tests {
         )
         .expect("target")])
         .expect("collector")
+    }
+
+    fn snapshot_path(name: &str) -> PathBuf {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "metera-probe-snapshot-{nonce}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&directory).expect("snapshot directory");
+        directory.join(name)
+    }
+
+    #[test]
+    fn snapshot_file_probe_pulls_versioned_reading_without_changing_it() {
+        let reading = token_reading();
+        let snapshot = ProbeSnapshot::new(reading.clone());
+        let bytes = serde_json::to_vec_pretty(&snapshot).expect("snapshot json");
+        let path = snapshot_path("a4aa-probe.json");
+        std::fs::write(&path, &bytes).expect("write snapshot fixture");
+        let before = std::fs::read(&path).expect("fixture bytes");
+
+        let collector = ProbeCollector::new([ProbeTarget::new(
+            "a4aa",
+            "agent-file",
+            SnapshotFileProbe::new(path.clone()),
+        )
+        .expect("target")])
+        .expect("collector");
+        let collection = collector.collect();
+        let outcome = &collection.outcomes[0];
+        assert!(outcome.ok, "snapshot probe failed: {:?}", outcome.error);
+        assert_eq!(outcome.reading.as_ref(), Some(&reading));
+        assert_eq!(
+            std::fs::read(&path).expect("fixture bytes after"),
+            before,
+            "pulling the probe left the upstream snapshot byte-for-byte unchanged"
+        );
+        let text = exposition(&collection);
+        assert!(text.contains("metera_upstream_tokens_total{component=\"a4aa\",instance=\"agent-file\",kind=\"input\"} 120"));
+        assert!(text.contains(
+            "metera_upstream_balance_remaining{component=\"a4aa\",instance=\"agent-file\""
+        ));
+        assert!(text.contains("metera_upstream_process_cpu_seconds_total{component=\"a4aa\",instance=\"agent-file\"} 12.5"));
+        let _ = std::fs::remove_dir_all(path.parent().expect("snapshot parent"));
+    }
+
+    #[test]
+    fn documented_snapshot_wire_shape_decodes_exact_token_balance_and_process_values() {
+        let snapshot = ProbeSnapshot::parse_json(
+            br#"{
+              "schemaVersion": 1,
+              "reading": {
+                "observedAt": "2026-12-25T12:00:00Z",
+                "tokens": [
+                  {"kind": "input", "value": "120"},
+                  {"kind": "total", "value": "168", "model": "model-a", "scope": "scope-a"}
+                ],
+                "balances": [{
+                  "metric": "balance.example/credit.remaining",
+                  "value": "4.25",
+                  "unit": "USD",
+                  "scope": "account:example"
+                }],
+                "process": {
+                  "cpuSecondsTotal": "12.5",
+                  "residentMemoryBytes": 4096,
+                  "threads": 3,
+                  "diskReadBytesTotal": 512,
+                  "diskWriteBytesTotal": 1024
+                }
+              }
+            }"#,
+        )
+        .expect("documented snapshot");
+        assert_eq!(snapshot.reading.tokens[0].value, number("120"));
+        assert_eq!(snapshot.reading.balances[0].value, number("4.25"));
+        assert_eq!(
+            snapshot.reading.process.cpu_seconds_total,
+            Some(number("12.5"))
+        );
+        assert_eq!(snapshot.reading.process.disk_write_bytes_total, Some(1024));
+    }
+
+    #[test]
+    fn snapshot_file_probe_fails_closed_on_wrong_version_malformed_or_oversize_json() {
+        let mut wrong_version =
+            serde_json::to_value(ProbeSnapshot::new(token_reading())).expect("snapshot json");
+        wrong_version["schemaVersion"] = json!(999);
+        let path = snapshot_path("wrong-version.json");
+        std::fs::write(&path, serde_json::to_vec(&wrong_version).expect("bytes")).expect("write");
+        let before = std::fs::read(&path).expect("before");
+        let error = SnapshotFileProbe::new(path.clone())
+            .read()
+            .expect_err("wrong version is refused");
+        assert_eq!(error.code, "probe_schema_unsupported");
+        assert_eq!(std::fs::read(&path).expect("after"), before);
+        let _ = std::fs::remove_dir_all(path.parent().expect("snapshot parent"));
+
+        let malformed = snapshot_path("malformed.json");
+        std::fs::write(&malformed, b"{not-json").expect("write malformed");
+        let error = SnapshotFileProbe::new(malformed.clone())
+            .read()
+            .expect_err("malformed json is refused");
+        assert_eq!(error.code, "probe_snapshot_invalid");
+        let _ = std::fs::remove_dir_all(malformed.parent().expect("snapshot parent"));
+
+        let oversized = snapshot_path("oversized.json");
+        std::fs::write(
+            &oversized,
+            vec![b' '; MAX_PROBE_SNAPSHOT_BYTES as usize + 1],
+        )
+        .expect("write oversized");
+        let error = SnapshotFileProbe::new(oversized.clone())
+            .read()
+            .expect_err("oversized json is refused");
+        assert_eq!(error.code, "probe_snapshot_too_large");
+        let _ = std::fs::remove_dir_all(oversized.parent().expect("snapshot parent"));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn snapshot_file_probe_refuses_a_final_component_symlink() {
+        let target = snapshot_path("snapshot-target.json");
+        let bytes =
+            serde_json::to_vec(&ProbeSnapshot::new(token_reading())).expect("snapshot json");
+        std::fs::write(&target, &bytes).expect("write target");
+        let link = target.with_file_name("snapshot-link.json");
+        std::os::unix::fs::symlink(&target, &link).expect("snapshot symlink");
+
+        let error = SnapshotFileProbe::new(link.clone())
+            .read()
+            .expect_err("a final-component symlink is refused");
+        assert_eq!(error.code, "probe_snapshot_unavailable");
+        assert_eq!(
+            std::fs::read(&target).expect("target bytes after"),
+            bytes,
+            "the refused read did not alter the snapshot target"
+        );
+        let _ = std::fs::remove_dir_all(target.parent().expect("snapshot parent"));
+    }
+
+    #[test]
+    fn read_only_fact_scan_is_bounded_when_a_source_never_converges() {
+        use std::cell::Cell;
+
+        struct Endless {
+            pages: Cell<usize>,
+        }
+        impl ReadOnlyFactSource for Endless {
+            fn read_fact_page(
+                &self,
+                _cursor: Option<&str>,
+                _limit: usize,
+            ) -> LedgerResult<FactPage> {
+                let page = self.pages.get() + 1;
+                self.pages.set(page);
+                Ok(FactPage {
+                    facts: Vec::new(),
+                    next_cursor: Some(page.to_string()),
+                })
+            }
+        }
+
+        let source = Endless {
+            pages: Cell::new(0),
+        };
+        let error = read_facts_read_only(&source, |_| {}).expect_err("endless scan refused");
+        assert_eq!(error.code, "usage_probe_fact_scan_unbounded");
+        assert_eq!(source.pages.get(), MAX_FACT_SCAN_PAGES);
     }
 
     #[test]

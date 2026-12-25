@@ -23,7 +23,7 @@ use std::time::Duration;
 pub const METRICS_PATH: &str = "/metrics";
 
 /// The media type a Prometheus or OpenMetrics scraper should receive.
-pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4";
+pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
 /// The largest request head read before the connection is refused. Querying a
 /// metrics document never needs a large head or a body.
@@ -171,18 +171,19 @@ fn handle_connection(mut stream: TcpStream, renderer: Renderer) {
         write_simple_response(stream, "400 Bad Request", "malformed request");
         return;
     };
+    let head_only = request.method == "HEAD";
     if !matches!(request.method, "GET" | "HEAD") {
         write_response(
             stream,
             "405 Method Not Allowed",
             "method not allowed",
-            false,
+            head_only,
             &[("Allow", "GET, HEAD")],
         );
         return;
     }
     if request.path != METRICS_PATH {
-        write_response(stream, "404 Not Found", "not found", false, &[]);
+        write_response(stream, "404 Not Found", "not found", head_only, &[]);
         return;
     }
     let body = match catch_unwind(AssertUnwindSafe(|| renderer())) {
@@ -196,7 +197,7 @@ fn handle_connection(mut stream: TcpStream, renderer: Renderer) {
         stream,
         "200 OK",
         &body,
-        request.method == "HEAD",
+        head_only,
         &[("Content-Type", CONTENT_TYPE)],
     );
 }
@@ -302,7 +303,7 @@ mod tests {
             "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",
         );
         assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
-        assert!(response.contains("Content-Type: text/plain; version=0.0.4"));
+        assert!(response.contains("Content-Type: text/plain; version=0.0.4; charset=utf-8"));
         assert!(response.contains("metera_test{} 1"));
         assert!(response.ends_with("# EOF\n"));
     }
@@ -326,6 +327,15 @@ mod tests {
             "# HELP metera_test Whether the endpoint renders.\n# TYPE metera_test gauge\nmetera_test{} 1\n# EOF\n"
                 .len()
         );
+    }
+
+    #[test]
+    fn head_unknown_path_carries_no_body() {
+        let endpoint = endpoint();
+        let response = request(&endpoint, "HEAD /admin HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(response.starts_with("HTTP/1.1 404 Not Found"), "{response}");
+        let (_, body) = response.split_once("\r\n\r\n").expect("headers");
+        assert!(body.is_empty(), "HEAD errors emit no body: {response:?}");
     }
 
     #[test]
@@ -360,7 +370,7 @@ mod tests {
     fn get_metrics_serves_probe_token_balance_and_process_counters() {
         use crate::probe::{
             BalanceGauge, ProbeCollector, ProbeNumber, ProbeReading, ProbeTarget, ProcessResources,
-            StaticProbe, TokenCounter, exposition,
+            StaticProbe, TokenCounter, exposition_renderer,
         };
 
         let number = |text| ProbeNumber::parse(text).expect("exact fixture");
@@ -384,8 +394,8 @@ mod tests {
                 ProbeTarget::new("a4aa", "agent-1", StaticProbe::new(reading)).expect("target"),
             ])
             .expect("collector");
-        let endpoint = MetricsEndpoint::loopback(0, move || exposition(&probes.collect()))
-            .expect("loopback endpoint");
+        let endpoint =
+            MetricsEndpoint::loopback(0, exposition_renderer(probes)).expect("loopback endpoint");
         let response = request(
             &endpoint,
             "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n",

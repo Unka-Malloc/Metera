@@ -126,6 +126,83 @@ fn deliver(state_root: &str, batch: &PublishBatch) -> Result<(), Box<dyn std::er
 `admit_observation` accepts one observation the host already bound. All three
 paths land in the same ledger as the scan's native readings.
 
+### Cross-layer read-only probes and Prometheus
+
+Upstream Silverboom components can expose a small observability snapshot
+without Metera linking to their implementation crates or opening their
+business-state stores. The strongest boundary is a versioned snapshot file:
+the upstream component writes a temporary file in the same directory and
+renames it atomically; Metera's `SnapshotFileProbe` only reads the completed
+snapshot. Keep the path in the host-controlled snapshot directory and make the
+rename target a regular file: reads are capped at 256 KiB, non-regular files
+fail closed, and on Linux/macOS a final-component symlink is not followed. A
+component that embeds Rust may instead implement `ReadOnlyProbe` itself.
+Either way `ProbeTarget` supplies the component and instance identity
+— the payload cannot choose them — and the method set has no reverse write,
+flush, repair or cursor operation.
+
+```rust
+use agent_statistics::metrics_endpoint::MetricsEndpoint;
+use agent_statistics::probe::{
+    ProbeCollector, ProbeTarget, SnapshotFileProbe, exposition_renderer,
+};
+
+fn serve_metrics() -> Result<(), Box<dyn std::error::Error>> {
+    let probes = ProbeCollector::new([ProbeTarget::new(
+        "a4aa",
+        "instance-1",
+        SnapshotFileProbe::new("component-probe.json"),
+    )?])?;
+    // Prefer loopback or the host's authenticated proxy. Each scrape pulls
+    // fresh immutable readings; POST/PUT/PATCH/DELETE and other paths are refused.
+    let endpoint = MetricsEndpoint::loopback(9464, exposition_renderer(probes))?;
+    let _bound_at = endpoint.local_addr();
+    Ok(())
+}
+```
+
+The snapshot document is measurement data only. Decimal values are strings so
+JSON's binary floating-point representation never rounds token or balance
+accounting:
+
+```json
+{
+  "schemaVersion": 1,
+  "reading": {
+    "observedAt": "2026-12-25T12:00:00Z",
+    "tokens": [
+      { "kind": "input", "value": "120" },
+      { "kind": "total", "value": "168", "model": "model-a", "scope": "scope-a" }
+    ],
+    "balances": [
+      {
+        "metric": "balance.example/credit.remaining",
+        "value": "4.25",
+        "unit": "USD",
+        "scope": "account:example"
+      }
+    ],
+    "process": {
+      "cpuSecondsTotal": "12.5",
+      "residentMemoryBytes": 4096,
+      "threads": 3,
+      "diskReadBytesTotal": 512,
+      "diskWriteBytesTotal": 1024
+    }
+  }
+}
+```
+
+A missing measurement stays absent; a malformed, oversized or wrong-version
+snapshot makes only that component report `metera_probe_up 0`. It never emits
+an invented zero. The exporter publishes token counters under
+`metera_upstream_tokens_total`, remaining balances under
+`metera_upstream_balance_remaining`, and process samples under the
+`metera_upstream_process_*` families, beside `metera_probe_up` and pull
+duration. `render_with_probes` can merge these upstream families with Metera's
+own journal/gateway exposition; both projections are reads, and journal rows
+past retention are filtered from the answer rather than deleted by a scrape.
+
 ### One measurement, several transports
 
 An agent log and a gateway forward can report the same call in different record
