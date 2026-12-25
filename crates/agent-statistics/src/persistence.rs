@@ -6,7 +6,7 @@ use crate::contract::{
 };
 use crate::model_identity::normalize_retained_report;
 use crate::params::text_param;
-use acativa::usage_ledger::{
+use crate::usage_ledger::{
     WORKFLOW_LEDGER_REPORT_SCHEMA, WORKFLOW_LEDGER_RESULT_KIND, WORKFLOW_LEDGER_SCHEMA_VERSION,
 };
 use anyhow::{Context, Result};

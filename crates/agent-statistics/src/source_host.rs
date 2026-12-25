@@ -7,9 +7,10 @@
 //!
 //! - [`UsageSourceHost::open`] resolves the client's data home — the explicit
 //!   `stateRoot`, or the portable client-state root — and opens the journal over
-//!   that home's existing `graph-usage-ledger-v2.sqlite3`. There is one store,
+//!   that home's shared `graph-usage-ledger-v2.sqlite3`. There is one store,
 //!   never a second one: facts, source events and source cursors are additive
-//!   tables of the ledger the workflow owner already owns. [`install`] is how a
+//!   tables in the file the workflow owner may use for its graph-run schema.
+//!   [`install`] is how a
 //!   verb puts that host in the process registry, and [`source_host`] only ever
 //!   reads it back: a run that skips the install has no metering surface, which
 //!   is visible as an unsettled reading and an unavailable projection rather
@@ -56,7 +57,7 @@ use crate::journal::{
     UsageSourcePort,
 };
 use crate::persistence::client_state_store;
-use acativa::usage_ledger::{
+use crate::usage_ledger::{
     LedgerError, LedgerResult, WORKFLOW_LEDGER_FILE_NAME, WORKFLOW_LEDGER_SCHEMA_VERSION,
 };
 use serde_json::{Value, json};
@@ -972,10 +973,10 @@ mod tests {
         let _ = fs::remove_dir_all(state);
     }
 
-    /// The owner's facts live in the ledger the workflow owner already owns,
-    /// with the graph-run tables, so the port is never a second store.
+    /// The owner's facts live in the shared ledger file without creating the
+    /// workflow owner's graph-run schema, so the port is never a second store.
     #[test]
-    fn the_owner_keeps_the_existing_ledger_store() {
+    fn the_owner_shares_one_store_without_owning_graph_schema() {
         crate::host::install_test_host();
         let history = root("store-history");
         let state = root("store-state");
@@ -995,7 +996,6 @@ mod tests {
             rows.map(|row| row.expect("table name")).collect()
         };
         for table in [
-            "graph_usage_reservations",
             "usage_source_events",
             "usage_source_facts",
             "usage_source_cursors",
@@ -1012,6 +1012,11 @@ mod tests {
                 .count(),
             1,
             "there is exactly one base fact table"
+        );
+
+        assert!(
+            !tables.iter().any(|name| name == "graph_usage_reservations"),
+            "the consumer must not create the workflow owner's schema: {tables:?}"
         );
 
         let retained = crate::report(&params(&state)).expect("report");
