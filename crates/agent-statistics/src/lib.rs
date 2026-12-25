@@ -27,6 +27,7 @@ pub mod persistence;
 pub mod source_host;
 pub mod trace;
 pub mod transcript;
+pub mod usage_ledger;
 pub mod variant;
 pub mod window;
 

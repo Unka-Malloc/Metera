@@ -30,7 +30,7 @@
 //! host's fact too: when it issues a measurement, every report of that
 //! measurement settles into one fact instead of one per source.
 
-use acativa::usage_ledger::{Ledger, LedgerError, LedgerResult, now_ms, open_ledger};
+use crate::usage_ledger::{Ledger, LedgerError, LedgerResult, now_ms, open_ledger};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -431,8 +431,9 @@ pub trait MeteringFactPort {
 }
 
 /// The journal's own schema inside the shared usage store. The Graph-run
-/// tables belong to `acativa::usage_ledger`; these are additive tables of the
-/// same durable file, created idempotently whichever owner opens first.
+/// compatibility schema is read through `crate::usage_ledger`; these are
+/// additive tables of the same durable file, created idempotently whichever
+/// owner opens first.
 const USAGE_JOURNAL_INIT: &str = "CREATE TABLE IF NOT EXISTS usage_source_events (
              source_ref TEXT NOT NULL,
              source_epoch TEXT NOT NULL,
@@ -1240,12 +1241,12 @@ impl MeteringFactPort for UsageJournal {
     fn pending(&self) -> LedgerResult<Vec<PendingObligation>> {
         self.maybe_sweep_retention()?;
         // The journal reports what the shared store still holds unsettled. The
-        // reservation rows belong to the Graph ledger (`acativa::usage_ledger`)
-        // — this read goes through that owner's API rather than naming its
+        // reservation rows use the Graph schema read through
+        // `crate::usage_ledger` — this read goes through that API rather than naming its
         // tables, so a home the Graph owner never opened reports no
         // obligations instead of failing on a missing table.
         Ok(
-            acativa::usage_ledger::pending_graph_obligations(&self.ledger.connection)?
+            crate::usage_ledger::pending_graph_obligations(&self.ledger.connection)?
                 .into_iter()
                 .map(|obligation| PendingObligation {
                     scope_ref: obligation.scope_ref,
@@ -1944,7 +1945,6 @@ fn failure_from(error: LedgerError) -> UsageFailure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use acativa::usage_ledger::{reserve_graph_command, settle_graph_command};
     use serde_json::json;
     use std::collections::BTreeMap;
     use std::fs;
@@ -3537,29 +3537,44 @@ mod tests {
         let journal = UsageJournal::open(&params(&root)).expect("journal");
         assert!(journal.pending().expect("pending").is_empty());
 
-        let reserved = reserve_graph_command(&json!({
-            "stateRoot": root.to_string_lossy(),
-            "budgetId": "pool:one",
-            "invocationId": "invocation:one",
-            "runId": "run:one",
-            "commandId": "command:one",
-            "budget": {"limitTokens": 100, "usedTokens": 0},
-            "estimate": {"totalTokens": 10, "accuracy": "estimated"}
-        }))
-        .expect("reserved");
-        assert_eq!(reserved["admitted"], true);
+        journal
+            .ledger
+            .connection
+            .execute_batch(
+                "CREATE TABLE graph_usage_schema(
+                    singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL
+                 );
+                 INSERT INTO graph_usage_schema(singleton,version) VALUES(1,2);
+                 CREATE TABLE graph_usage_reservations(
+                    invocation_id TEXT PRIMARY KEY,run_id TEXT,state TEXT NOT NULL
+                 );",
+            )
+            .expect("graph reservation fixture");
+        journal
+            .ledger
+            .connection
+            .execute(
+                "INSERT INTO graph_usage_reservations(invocation_id,run_id,state)
+                 VALUES('invocation:one','run:one','reserved')",
+                [],
+            )
+            .expect("graph reservation");
         let pending = journal.pending().expect("pending");
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].scope_ref, "run:one");
         assert_eq!(pending[0].reason, "in-flight");
         assert_eq!(pending[0].metric, general::TOKENS_TOTAL);
 
-        settle_graph_command(&json!({
-            "stateRoot": root.to_string_lossy(),
-            "invocationId": "invocation:one",
-            "status": "failed"
-        }))
-        .expect("settled as unknown");
+        journal
+            .ledger
+            .connection
+            .execute(
+                "UPDATE graph_usage_reservations
+                 SET state='unknown'
+                 WHERE invocation_id=?1",
+                params!["invocation:one"],
+            )
+            .expect("unknown graph reservation");
         let pending = journal.pending().expect("pending");
         assert_eq!(pending.len(), 1);
         assert_eq!(

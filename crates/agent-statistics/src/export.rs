@@ -44,7 +44,7 @@
 //! which is how the host keeps a remaining amount from being added to its
 //! own earlier readings.
 
-use acativa::usage_ledger::LedgerResult;
+use crate::usage_ledger::LedgerResult;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};

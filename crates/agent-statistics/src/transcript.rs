@@ -7,7 +7,7 @@
 //! The binding minted here names the codec as the source: one binding per
 //! agent codec, one epoch per collector run, scopes the host grants.
 
-use acativa::usage_ledger::LedgerError;
+use crate::usage_ledger::LedgerError;
 use acop::SessionEntry;
 use acop_usage_source::{ReadCheckpoint, ReadStats, TranscriptSource};
 use anyhow::{Context, Result};
