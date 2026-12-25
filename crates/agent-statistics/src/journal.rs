@@ -62,11 +62,11 @@ pub const MAX_FACT_PAGE: usize = 500;
 /// only outlives it by the `MAX_OBSERVED_AHEAD_MS` skew grace, the
 /// longest its withdrawn observation can stay admissible. Reads
 /// apply the same bound at query time, so nothing past the horizon is
-/// ever served; physical deletion runs at open and on the first read or
-/// write entry after `SWEEP_INTERVAL_MS` elapses — the longest a row can
-/// linger on disk in a journal that is used at all is one sweep interval
-/// past its expiry. A journal no one calls performs no I/O and serves
-/// nothing until it is used again. Dedup semantics — revision order,
+/// ever served; physical deletion runs at open and on the first mutating
+/// entry after `SWEEP_INTERVAL_MS` elapses. Reads never delete: a scrape,
+/// projection or cursor lookup is side-effect free, and an expired row is
+/// filtered out of the answer until the next open or write retires it. Dedup
+/// semantics — revision order,
 /// retraction, replay idempotence — hold inside the window; past it, a
 /// stale redelivery still cannot resurrect a withdrawn observation: it
 /// carries the observation's original `observed_at`, which is itself
@@ -78,9 +78,9 @@ pub const MAX_FACT_PAGE: usize = 500;
 pub const USAGE_JOURNAL_RETENTION_MS: i64 = 400 * 24 * 60 * 60 * 1_000;
 
 /// How often a held-open journal re-runs its retention sweep — an
-/// immutable cadence, not an operator setting: once an hour at most —
-/// expired rows linger at most this long past the horizon, and a busy
-/// write path never pays a sweep per call.
+/// immutable cadence, not an operator setting: once an hour at most on a
+/// write-active journal. A read-only journal serves the same horizon without
+/// performing cleanup, because observation itself never writes.
 const SWEEP_INTERVAL_MS: i64 = 60 * 60 * 1_000;
 
 /// Rows one retention batch drops before the next statement: bounded so a
@@ -424,7 +424,8 @@ pub trait MeteringFactPort {
     /// Withdraw one fact the caller owns, by identity. It cancels that fact
     /// and nothing else.
     fn retract(&mut self, owner: &str, fact_id: &str) -> LedgerResult<FactReceipt>;
-    /// Read facts, by cursor.
+    /// Read facts, by cursor. The read filters retention in the projection
+    /// and never performs cleanup or another write as a side effect.
     fn read(&self, cursor: Option<&str>, limit: usize) -> LedgerResult<FactPage>;
     /// The obligations the ledger still holds unsettled.
     fn pending(&self) -> LedgerResult<Vec<PendingObligation>>;
@@ -520,8 +521,9 @@ impl UsageJournal {
 
     /// Run the retention sweep when the interval has elapsed: a journal
     /// held open for weeks still expires its rows, while a busy path never
-    /// pays a sweep per call. Every entry — read or write — sweeps before
-    /// its own work so nothing commits or is served over a broken store.
+    /// pays a sweep per call. Mutating entries sweep before their own work;
+    /// read entries filter the horizon without writing, so observation cannot
+    /// mutate the store it reads.
     fn maybe_sweep_retention(&self) -> LedgerResult<()> {
         let now = now_ms();
         if now - self.last_sweep_ms.get() < SWEEP_INTERVAL_MS {
@@ -836,7 +838,6 @@ impl UsageJournal {
     /// cached exposition can never keep answering for a fact that left
     /// the served set.
     pub fn facts_watermark(&self) -> LedgerResult<(i64, i64)> {
-        self.maybe_sweep_retention()?;
         let cutoff = now_ms() - USAGE_JOURNAL_RETENTION_MS;
         let max = self
             .ledger
@@ -866,7 +867,6 @@ impl UsageJournal {
     /// zero, and reporting one would turn "nobody knows" into "nothing was
     /// used".
     pub fn settled_total(&self, scope_ref: &str, metric: &str) -> LedgerResult<Option<String>> {
-        self.maybe_sweep_retention()?;
         let cutoff = now_ms() - USAGE_JOURNAL_RETENTION_MS;
         let mut total: Option<ExactNumber> = None;
         let mut statement = self
@@ -934,7 +934,6 @@ impl UsageSourcePort for UsageJournal {
         scope_ref: &str,
         limit: Option<u32>,
     ) -> LedgerResult<QueryRequest> {
-        self.maybe_sweep_retention()?;
         if !admission.binding.authorizes_scope(scope_ref) {
             return Err(LedgerError::refused(
                 STAGE,
@@ -1073,7 +1072,6 @@ impl UsageSourcePort for UsageJournal {
     }
 
     fn durable_cursor(&self, binding: &SourceBinding) -> LedgerResult<Option<String>> {
-        self.maybe_sweep_retention()?;
         stored_cursor(
             &self.ledger.connection,
             &binding.source_ref,
@@ -1166,7 +1164,6 @@ impl MeteringFactPort for UsageJournal {
     }
 
     fn read(&self, cursor: Option<&str>, limit: usize) -> LedgerResult<FactPage> {
-        self.maybe_sweep_retention()?;
         if limit == 0 {
             return Ok(FactPage::empty());
         }
@@ -1239,7 +1236,6 @@ impl MeteringFactPort for UsageJournal {
     }
 
     fn pending(&self) -> LedgerResult<Vec<PendingObligation>> {
-        self.maybe_sweep_retention()?;
         // The journal reports what the shared store still holds unsettled. The
         // reservation rows use the Graph schema read through
         // `crate::usage_ledger` — this read goes through that API rather than naming its
@@ -2428,8 +2424,8 @@ mod tests {
         assert_eq!(facts(&journal).len(), 1);
 
         // Age the retained row and the sweep clock, then touch the journal
-        // only through reads: the horizon holds for the served view and the
-        // read itself runs the pending cleanup — no write is required.
+        // only through reads: the horizon holds for the served view while the
+        // rows stay physically untouched. Cleanup belongs to open and writes.
         let stale = now_ms() - USAGE_JOURNAL_RETENTION_MS - 1;
         for statement in [
             "UPDATE usage_source_facts SET updated_at_ms=?1",
@@ -2461,7 +2457,7 @@ mod tests {
                 row.get(0)
             })
             .expect("counted");
-        assert_eq!(remaining, 0, "the read path ran the pending sweep");
+        assert_eq!(remaining, 1, "the read path did not mutate the store");
 
         let _ = fs::remove_dir_all(root);
     }

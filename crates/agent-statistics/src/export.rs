@@ -330,7 +330,7 @@ fn observed_instant(observed_at: &str) -> i128 {
 
 /// Escape one label value for the exposition format: backslash, quote and
 /// newline are the only characters the grammar cannot carry.
-fn escape_label(value: &str) -> String {
+pub(crate) fn escape_label(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -344,7 +344,7 @@ fn escape_label(value: &str) -> String {
 }
 
 /// One `name{labels} value` line; labels arrive already sorted.
-fn series(out: &mut String, name: &str, labels: &[(&str, &str)], value: &str) {
+pub(crate) fn series(out: &mut String, name: &str, labels: &[(&str, &str)], value: &str) {
     out.push_str(name);
     out.push('{');
     for (index, (key, label)) in labels.iter().enumerate() {
@@ -357,7 +357,7 @@ fn series(out: &mut String, name: &str, labels: &[(&str, &str)], value: &str) {
 }
 
 /// One family's `# HELP` and `# TYPE` header pair.
-fn header(out: &mut String, name: &str, help: &str, kind: &str) {
+pub(crate) fn header(out: &mut String, name: &str, help: &str, kind: &str) {
     let _ = writeln!(out, "# HELP {name} {help}");
     let _ = writeln!(out, "# TYPE {name} {kind}");
 }

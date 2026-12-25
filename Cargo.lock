@@ -50,6 +50,7 @@ dependencies = [
  "acop-usage-source",
  "anyhow",
  "collection-store",
+ "libc",
  "metera-sdk",
  "rusqlite",
  "serde",
@@ -58,6 +59,7 @@ dependencies = [
  "time",
  "token-usage-detector",
  "uuid",
+ "windows-sys",
 ]
 
 [[package]]
