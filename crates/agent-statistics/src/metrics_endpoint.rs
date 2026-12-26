@@ -122,6 +122,9 @@ fn accept_loop(
     while !shutdown.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
+                if stream.set_nonblocking(false).is_err() {
+                    continue;
+                }
                 if !acquire_connection(&active) {
                     write_simple_response(
                         stream,
@@ -364,6 +367,20 @@ mod tests {
             response.starts_with("HTTP/1.1 400 Bad Request"),
             "{response}"
         );
+    }
+
+    #[test]
+    fn a_request_written_after_connect_is_not_closed_early() {
+        let endpoint = endpoint();
+        let mut stream = TcpStream::connect(endpoint.local_addr()).expect("connect");
+        thread::sleep(Duration::from_millis(100));
+        stream
+            .write_all(b"GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .expect("write request");
+        let mut response = String::new();
+        stream.read_to_string(&mut response).expect("read response");
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+        assert!(response.contains("metera_test{} 1"), "{response}");
     }
 
     #[test]
