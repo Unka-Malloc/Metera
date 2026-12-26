@@ -1,5 +1,5 @@
-//! Prometheus/OpenMetrics exposition of what the journal and the gateway
-//! counters retain.
+//! Prometheus 0.0.4 text exposition of what the journal and gateway counters
+//! retain.
 //!
 //! The host mounts the scrape route; this module is the read-only projection
 //! underneath it: retained facts and a gateway document in, exposition text
@@ -73,7 +73,8 @@ const FOLDED_LABEL: &str = "Other";
 
 /// The exposition text for the retained facts and the request counters:
 /// `# HELP`/`# TYPE` headers, escaped label values, sorted series, and the
-/// OpenMetrics `# EOF` terminator. Deterministic for the same inputs.
+/// trailing `# EOF` end-of-document comment. Deterministic for the same
+/// inputs.
 pub fn exposition(facts: &[MeteringFact], gateway: Option<&UsageDocument>) -> String {
     let mut projection = FactProjection::default();
     projection.scan(facts, usize::MAX);
@@ -121,7 +122,7 @@ pub fn render(host: &UsageSourceHost, gateway: Option<&UsageDocument>) -> Ledger
     Ok(out)
 }
 
-/// The truncation marker plus the OpenMetrics terminator.
+/// The truncation marker plus the end-of-document comment.
 fn terminator(truncated: bool) -> String {
     let mut out = String::new();
     if truncated {

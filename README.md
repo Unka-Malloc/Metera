@@ -86,13 +86,13 @@ mutate upstream business-state stores.
 
 A pull carries exact-decimal token counters, remaining-balance gauges and
 process resource counters. Failed or unknown readings stay absent rather than
-becoming zero. `probe::exposition` renders the immutable `ProbeCollection` as
-Prometheus text; `probe::exposition_renderer` adapts a collector directly to
-`metrics_endpoint::MetricsEndpoint`, a dependency-free loopback-capable HTTP
-listener that serves only `GET`/`HEAD` on `/metrics` and refuses mutation
-methods and every other path. The scrape text can contain operational source
-and scope labels, so the host should keep it on loopback or behind its own
-authenticated access boundary.
+becoming zero. `probe::exposition` renders the immutable `ProbeCollection` in
+the Prometheus 0.0.4 text exposition format; `probe::exposition_renderer`
+adapts a collector directly to `metrics_endpoint::MetricsEndpoint`, a
+dependency-free loopback-capable HTTP listener that serves only `GET`/`HEAD`
+on `/metrics` and refuses mutation methods and every other path. The scrape
+text can contain operational source and scope labels, so the host should keep
+it on loopback or behind its own authenticated access boundary.
 
 ## Kernel parity
 

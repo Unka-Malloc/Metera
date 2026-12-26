@@ -1,10 +1,36 @@
-use agent_statistics::metrics_endpoint::MetricsEndpoint;
+use agent_statistics::metrics_endpoint::{CONTENT_TYPE, MetricsEndpoint};
 use agent_statistics::probe::{
     ProbeCollector, ProbeTarget, SnapshotFileProbe, exposition_renderer,
 };
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+fn assert_prometheus_counter_shape(body: &str) {
+    for line in body.lines() {
+        let Some(declaration) = line.strip_prefix("# TYPE ") else {
+            continue;
+        };
+        let mut fields = declaration.split_whitespace();
+        let name = fields.next().expect("TYPE metric name");
+        let kind = fields.next().expect("TYPE metric kind");
+        if kind != "counter" {
+            continue;
+        }
+        assert!(
+            name.ends_with("_total"),
+            "Prometheus counter family {name} keeps the total suffix: {body}"
+        );
+        assert!(
+            body.lines().any(|sample| {
+                sample
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('{') || rest.starts_with(' '))
+            }),
+            "Prometheus counter family {name} has samples under the same name: {body}"
+        );
+    }
+}
 
 const SNAPSHOT: &str = r#"{
   "schemaVersion": 1,
@@ -63,7 +89,18 @@ fn readonly_snapshot_probe_metrics_endpoint_exports_counters_without_mutating_th
     stream.read_to_string(&mut response).expect("read response");
 
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+    let (head, body) = response.split_once("\r\n\r\n").expect("response head/body");
+    let content_type = format!("Content-Type: {CONTENT_TYPE}");
+    assert!(
+        head.lines().any(|line| line == content_type.as_str()),
+        "Prometheus 0.0.4 content type is advertised: {head}"
+    );
+    assert_prometheus_counter_shape(body);
     for expected in [
+        "# TYPE metera_upstream_tokens_total counter",
+        "# TYPE metera_upstream_process_cpu_seconds_total counter",
+        "# TYPE metera_upstream_process_disk_read_bytes_total counter",
+        "# TYPE metera_upstream_process_disk_write_bytes_total counter",
         "metera_probe_up{component=\"a4aa\",instance=\"agent-1\"} 1",
         "metera_upstream_tokens_total{component=\"a4aa\",instance=\"agent-1\",kind=\"input\"} 120",
         "metera_upstream_tokens_total{component=\"a4aa\",instance=\"agent-1\",kind=\"total\",model=\"model-a\",scope=\"scope-a\"} 168",

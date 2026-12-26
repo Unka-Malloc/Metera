@@ -161,6 +161,9 @@ fn serve_metrics() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+The response body uses the Prometheus 0.0.4 text exposition format and is served
+as `text/plain; version=0.0.4; charset=utf-8`.
+
 The snapshot document is measurement data only. Decimal values are strings so
 JSON's binary floating-point representation never rounds token or balance
 accounting:

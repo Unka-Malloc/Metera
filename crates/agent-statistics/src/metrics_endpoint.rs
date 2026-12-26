@@ -22,7 +22,7 @@ use std::time::Duration;
 /// The scrape path this listener serves.
 pub const METRICS_PATH: &str = "/metrics";
 
-/// The media type a Prometheus or OpenMetrics scraper should receive.
+/// The content type for the Prometheus 0.0.4 text exposition format.
 pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
 /// The largest request head read before the connection is refused. Querying a
@@ -299,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn get_metrics_renders_openmetrics_text() {
+    fn get_metrics_renders_prometheus_text() {
         let endpoint = endpoint();
         let response = request(
             &endpoint,

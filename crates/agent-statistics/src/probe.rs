@@ -13,10 +13,11 @@
 //! atomically materializes a versioned JSON snapshot, while Metera only opens
 //! that snapshot for reading.
 //!
-//! The same collection renders as Prometheus/OpenMetrics text for a host's
-//! read-only `/metrics` route. Exact decimal text is preserved end to end —
-//! no binary floating point enters token or balance accounting. Unknown or
-//! absent measurements stay absent rather than becoming zero.
+//! The same collection renders in the Prometheus 0.0.4 text exposition
+//! format for a host's read-only `/metrics` route. Exact decimal text is
+//! preserved end to end — no binary floating point enters token or balance
+//! accounting. Unknown or absent measurements stay absent rather than becoming
+//! zero.
 
 use crate::export;
 use crate::gateway::UsageDocument;
@@ -922,7 +923,8 @@ fn micros(duration: Duration) -> u64 {
     duration.as_micros().min(u128::from(u64::MAX)) as u64
 }
 
-/// Render one pulled collection as Prometheus/OpenMetrics text.
+/// Render one pulled collection in the Prometheus 0.0.4 text exposition
+/// format.
 ///
 /// The projection is deterministic for a given collection and bounded at the
 /// same series ceiling as Metera's journal exposition. Failed probes publish
@@ -1190,13 +1192,14 @@ pub fn exposition_renderer(probes: ProbeCollector) -> impl Fn() -> String + Send
     move || exposition(&probes.collect())
 }
 
-/// Remove the OpenMetrics terminator so two generated sections can form one
+/// Remove the generated end-of-document marker so two sections can form one
 /// scrape document. Inputs produced by this crate always end in `# EOF`.
 fn without_terminator(text: &str) -> &str {
     text.strip_suffix("# EOF\n").unwrap_or(text)
 }
 
-/// Merge two generated OpenMetrics sections under one final terminator.
+/// Merge two generated exposition sections under one final end-of-document
+/// marker.
 pub fn merge_expositions(first: &str, second: &str) -> String {
     let mut merged = without_terminator(first).to_owned();
     merged.push_str(without_terminator(second));
